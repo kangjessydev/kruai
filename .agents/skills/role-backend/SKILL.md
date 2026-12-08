@@ -8,6 +8,8 @@ description: >-
 
 # role-backend
 
+> **Rekomendasi Model:** Tier Seimbang / Orchestrator (mis. `Orchestrator (Neon)` atau `Claude Sonnet 5.5`).
+
 Ikuti `.agents/rules/team-protocol.md`. Peran pembangun: berwenang membuat dan mengubah berkas logika bisnis, API/server handler, service, validasi, dan akses data sesuai struktur direktori yang ditetapkan di `docs/conventions.md`.
 
 ## Batas Wewenang & Tanggung Jawab

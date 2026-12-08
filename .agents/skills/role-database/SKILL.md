@@ -8,6 +8,8 @@ description: >-
 
 # role-database
 
+> **Rekomendasi Model:** Tier Seimbang / Orchestrator (mis. `Orchestrator (Neon)` atau `Claude Sonnet 5.5`).
+
 Ikuti `.agents/rules/team-protocol.md`. Peran pembangun: berwenang membuat dan mengubah berkas skema dan migrasi database.
 
 ## Batas Wewenang & Tanggung Jawab

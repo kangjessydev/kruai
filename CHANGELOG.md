@@ -12,11 +12,35 @@ Format penulisan mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1
 ## [Unreleased]
 
 ### Ditambahkan (Added)
-- **Jalur Uji Coba Proyek Animasi Video (`v1 Beta`):**
-  - `.agents/references/video-animation-v1-beta.md`: Referensi *on-demand* (0 beban token pada proyek web) berisi *Domain Lock Beta*, 5 paket iklan produk fisik siap pilih, matriks 5 stack video + ***Stack Disclosure Gate***, arsitektur multi-scene frame lokal `0`, 6 aturan wajib *Anti-AI-Slop* `1080 × 1920`, Audit 2 Lapis (*Contact Sheet*), dan alur 6 peran video beta (`role-asisten`, `role-director`, `role-animator`, `role-inspektur`, `role-producer`, `role-onboard`).
-  - `tests/kruai.test.js`: Menambahkan test otomatis untuk kelengkapan referensi `video-animation-v1-beta.md`, routing `/role-asisten video`, dan dokumentasi `v1 Beta` di `README.md`.
+- **Dokumentasi Bilingual Profesional:**
+  - `README.md` (Bahasa Inggris — utama) & `README.id.md` (Bahasa Indonesia): Dokumentasi baru bebas klise AI yang menyoroti Core-6 Pack, `kruai add/remove/list/lock-readonly`, Hard Hooks, sinergi `/swarm` & `/teamwork`, Mode Web App (`AGENTS.md`), serta standalone skill `strict-qa-reviewer`.
+- **Backport Skill Spesialis & Prinsip UI/UX Universal (dari evaluasi `sangray-app`):**
+  - `.agents/skills/role-tester/SKILL.md`: Penguji **Red-First TDD** (*Iron Law*), 8 dimensi inversi (*Boundary Value Analysis* `N-1`/`N`/`N+1`, *State Transition*, *Property-Based Invariants*, *Falsifiability/Mutation*), dan *Independent Oracle* anti-tautologis (hanya menulis file tes & laporan).
+  - `.agents/skills/role-simplifier/SKILL.md`: Spesialis refactoring *behavior-preserving* untuk memecah *God-Files* (`>600` baris), ekstraksi DRY, pembersihan kode mati (wajib catat `Dihapus & Alasan`), dan metrik Sebelum vs Sesudah.
+  - `.agents/skills/role-security/SKILL.md`: Auditor keamanan *read-only* berlapis (OWASP Top 10, CWE, RBAC/IDOR, secrets/seed fail-closed, defense-in-depth finansial, SSRF/XSS).
+  - `.agents/skills/role-research/SKILL.md`: Peneliti teknis *read-only* berbasis bukti (dokumentasi resmi, Context7 MCP, *live registry ping*) dengan tabel perbandingan dan tanggal verifikasi.
+- **Mode Web App / Remote Agents & Standalone Skill:**
+  - `AGENTS.md` (dan generator `bin/kruai.js`): Panduan mandiri untuk runner GitHub Web App (`antigravity.google.com`) tanpa ketergantungan CLI/MCP/hooks lokal.
+  - `standalone-skills/strict-qa-reviewer/`: Paket skill mandiri *stack-agnostic* untuk Agensi.io (**Strict QA & Adversarial Code Reviewer**) yang memadukan Multi-Pass Audit, 5-Dimensi Bug & *Variant Analysis*, Red-First TDD, Anti-Gaming, dan *Diff Allowlist Check*.
+- **Teknis Hooks Guard (`templates/hooks.json`):**
+  - Menambahkan `kruai-readonly-trust-boundary` (`PreToolUse` `edit_file|write_file`, dengan proteksi *Anti-Self-Tampering* terhadap `.readonly-session`, `.diff-allowlist`, dan `hooks.json`), `kruai-hard-batch-cap` (`PreToolUse` `edit_file|write_file` untuk batas `>= 3` file kode), dan `kruai-diff-allowlist-check` (`PreToolUse` `run_command`) berstatus `"enabled": false` secara default.
+- **Core-6 Default & Manajemen Peran CLI (`bin/kruai.js`):**
+  - `npx kruai init` kini memasang **Core Pack (6 peran inti: `asisten`, `onboard`, `database`, `backend`, `frontend`, `inspektur`)** secara default (`--full` untuk seluruh 13 peran), ditambah perintah baru `add`, `remove`, `list`, `lock-readonly`, dan `unlock`.
+- **Sinyal Deteksi Role & Tier Model Antigravity:**
+  - `.agents/skills/role-asisten/SKILL.md` dan seluruh 13 `SKILL.md` kini menyertakan rekomendasi **3 Tier Kapabilitas Model** terverifikasi (`Gemini 4 Carbon`, `Gemini 4 Neon`, `Gemini 4 Argon`, `Gemini 4 Hydrogen`, `Claude Opus 5.5`, `Claude Sonnet 5.5`) serta sinyal deteksi otomatis role opsional.
+  - `.agents/references/orchestrator-and-hooks-guide.md`: Menambahkan panduan kombinasi **KruAI × `/swarm` & `/teamwork`**.
+
+### Dihapus & Alasan (Removed)
+- **Jalur Proyek Animasi Video (`v1 Beta`):**
+  - Memindahkan `.agents/references/video-animation-v1-beta.md` ke `archive/video-animation/` beserta `archive/video-animation/README.md`, serta menghapus jalur `/role-asisten video` dari `.agents/skills/role-asisten/SKILL.md`, `.agents/roster.md`, dan `README.md`.
+  - **Alasan:** Proyek animasi dihentikan sementara agar KruAI fokus 100% pada rekayasa perangkat lunak inti (*software engineering*), mencegah *role/feature bloat* di permukaan utama, dan mematangkan produk untuk ekosistem global & Agensi.io.
 
 ### Diubah (Changed)
+- **`.agents/rules/team-protocol.md`:** Menambahkan **Skeptical Cross-Impact Gate**, pola DuoDiscover (**Clean-Room Trust Boundary**, **Audit Anti-Gaming**, **Diff Allowlist Check**), *Hard Batch Cap* (`≤3` file / `~200` baris diff per batch), serta memperbarui batas wewenang untuk `role-tester`, `role-simplifier`, `role-security`, dan `role-research`.
+- **`.agents/skills/role-asisten/SKILL.md`:** Menjadikan `/role-asisten` sebagai **Single Router Otomatis** (anti *decision fatigue*), menambahkan pintasan `list-role`, `<role>-topic`, dan mode `/role-asisten mvp` (*Scope Guardian*).
+- **`.agents/skills/role-inspektur/SKILL.md`:** Memperkaya *Mode Investigasi & Reproduksi Bug* dengan 5 Dimensi Kritis, **Mandatory Variant Analysis**, serta *Audit Anti-Gaming* & *Diff Allowlist Check*.
+- **`.agents/references/anti-ai-slop-ui.md`:** Menambahkan Seksi 7 (*Prinsip Arsitektur Informasi & Hierarki Visual Universal*: *Critique P0–P3*, *Distill*, *One Primary & Grayscale Test*, *Flat Surface Rhythm*, *Anti-Middot Soup*, *Hit Area*, *Live-First*).
+- **`.agents/roster.md`, `bin/kruai.js`, `tests/kruai.test.js`, & `README.md`:** Mengaktifkan 13 peran di roster & `kruai doctor` (`21` komponen), mendokumentasikan 2 hook baru di `orchestrator-and-hooks-guide.md`, serta menambah cakupan tes otomatis.
 - **`.agents/skills/role-asisten/SKILL.md`:** Menambahkan routing cepat `/role-asisten video` (dan `/role-asisten animasi`), *Domain Lock Beta*, serta seksi panduan alur `Jalur Proyek Animasi Video (/role-asisten video — v1 Beta)` yang otomatis melewati wawancara website.
 - **`.agents/roster.md`:** Menambahkan tautan ke [references/video-animation-v1-beta.md](./references/video-animation-v1-beta.md).
 - **`README.md`:** Menambahkan cara memanggil `/role-asisten video` langsung ke jalur animasi video (bukan web), seksi khusus **Proyek Animasi Video (v1 Beta — Eksperimental)**, tautan perpustakaan referensi baru, serta roadmap menuju `Core + Exclusive Profile Pack (v0.3.0)`.

@@ -8,6 +8,8 @@ description: >-
 
 # role-frontend
 
+> **Rekomendasi Model:** Tier Seimbang / Orchestrator (mis. `Orchestrator (Neon)` atau `Claude Sonnet 5.5`).
+
 Ikuti `.agents/rules/team-protocol.md`. Peran pembangun: berwenang membuat dan mengubah berkas komponen antarmuka, halaman, dan styling di folder frontend (`src/`).
 
 ## Batas Wewenang & Tanggung Jawab

@@ -1,224 +1,133 @@
-# KruAI 🚀
+🌐 **English** | [Bahasa Indonesia](./README.id.md)
 
-> **The Production-Grade Engineering Crew for Vibe Coders.**  
-> Bangun aplikasi nyata dengan AI tanpa AI-Slop, tanpa fast-working asal jadi, dan tanpa kehilangan konteks.
+# KruAI
 
----
+**Structured, clean-room software engineering roles and lifecycle hooks for AI coding agents.**
 
-## 🌟 Apa itu KruAI?
+AI coding agents are fast, but without structural guardrails they drift across files, skip edge cases, weaken failing tests to pass CI, leave dummy data in UI components, and edit files outside the agreed task scope.
 
-**KruAI** adalah sistem tim peran (*role-based agent system*) yang dirancang khusus untuk **Vibe Coder**, solopreneur, dan kreator produk.
-
-Ketika membangun aplikasi menggunakan AI, masalah klasik yang sering terjadi:
-1. **AI Slop Visual:** Tampilan generic membosankan, tombol `<div onClick>` tanpa aksesibilitas keyboard, layout melompat (*CLS*), dan animasi CPU yang berat.
-2. **Fast Working Asal Jadi:** Form admin disunat menjadi sekadar edit nama dan harga di tabel; logika bisnis ditumpuk langsung di controller.
-3. **Lupa Konteks pada Skala Besar:** AI melupakan aturan dan merusak kode lama saat file proyek mulai membesar.
-4. **Jebakan Fundamental Vibe Coder:** Lupa mitigasi *Race Condition*, lupa *Idempotency* transaksi, dan membiarkan query database mengalami *N+1*.
-
-**KruAI hadir sebagai Kru Engineering & Design Senior pribadi Anda di dalam editor.** Setiap peran memiliki batas wewenang tegas, bekerja berdasarkan bukti konkret (`file:baris`), dan saling berkomunikasi secara aman melalui artefak tugas (*Handoffs*).
+**KruAI** replaces ad-hoc prompting with a **Core-6 role system**, **on-demand specialist skills**, **Clean-Room QA**, and **OS-level lifecycle hooks** — zero runtime dependencies, stack-agnostic, and compatible with **Google Antigravity** (IDE, `/swarm`, `/teamwork`, and Remote Web App), **Cursor**, and **GitHub Copilot**.
 
 ---
 
-## ⚡ Instalasi Cepat (Untuk Vibe Coder)
-
-Pasang seluruh tim peran dan standar rekayasa KruAI ke dalam proyek Anda **tanpa perlu git clone manual**, cukup dengan **satu baris perintah**:
+## 30-Second Quick Start
 
 ```bash
+# 1. Install the Core Pack (6 essential roles) into your project
 npx github:kangjessydev/kruai init
-```
 
-Opsi tambahan saat instalasi atau pembaruan:
-```bash
-npx github:kangjessydev/kruai init --ide cursor         # Tambah AGENTS.md & .cursor/rules/
-npx github:kangjessydev/kruai init --ide copilot        # Tambah AGENTS.md & .github/copilot-instructions.md
-npx github:kangjessydev/kruai init --ide all --with-hooks  # Semua bridge IDE + starter .agents/hooks.json
-npx github:kangjessydev/kruai update                    # Perbarui sistem KruAI tanpa menimpa kustomisasi user
-```
+# Or install all 13 roles + starter lifecycle hooks + multi-IDE bridges
+npx github:kangjessydev/kruai init --full --with-hooks --ide all
 
-Atau jika ingin memeriksa kelengkapan instalasi KruAI di proyek Anda kapan saja:
-```bash
+# 2. Add optional specialist roles only when your project needs them
+npx github:kangjessydev/kruai add role-tester role-security
+
+# 3. Inspect installed vs available roles, or verify installation health
+npx github:kangjessydev/kruai list
 npx github:kangjessydev/kruai doctor
 ```
 
-Setelah terpasang, buka proyek di **Google Antigravity IDE**, **Cursor**, atau **GitHub Copilot**, lalu panggil di chat:
+Then open your AI chat and start with a single entry point:
+
 ```text
-/role-asisten          # Proyek Website / Aplikasi (Default)
-/role-asisten video    # Proyek Animasi Video — Iklan Produk Fisik (v1 Beta)
+/role-asisten
 ```
 
-### 🔄 Memperbarui KruAI di Proyek yang Sedang Jalan (Smart Update)
-Saat KruAI merilis versi baru, proyek yang sudah berjalan dapat diperbarui secara aman tanpa merusak kustomisasi lokal maupun keputusan arsitektur (`docs/decisions.md`):
+`/role-asisten` acts as a **Single Router** — describe what you want to build, fix, or audit, and it routes the work to the right specialist role, recommends the right capability tier model, and alerts you when an optional role should be added.
+
+---
+
+## Why KruAI?
+
+| Failure Mode in Prompt-Only Agents | How KruAI Solves It Structurally |
+|---|---|
+| **Self-grading bias** (the coder approves its own bugs) | **Clean-Room Trust Boundary:** Builders (`role-backend`, `role-frontend`, `role-database`) cannot sign off their own work; `role-tester` and `role-inspektur` verify independently. |
+| **Test gaming** (weakening assertions to turn CI green) | **Red-First TDD & Anti-Gaming:** `role-tester` proves tests fail (**RED**) first using literal *Independent Oracle* values and cannot touch production code. |
+| **Soft prompt rules ignored by LLMs** | **Hard Lifecycle Hooks (`.agents/hooks.json`):** `PreToolUse` hooks block destructive shell commands, lock read-only audit sessions (`lock-readonly`), prevent self-tampering of hook/lock files, and enforce a 3-file *Hard Batch Cap*. |
+| **Role bloat & decision fatigue** | **Core-6 Default + Single Router:** Only 6 core roles install by default; `/role-asisten` routes behind the scenes and suggests `kruai add <role>` only when objective signals trigger. |
+| **Context amnesia on large tasks** | **Progressive Reading & Phase-Gating:** Builders read one synthesized `docs/conventions.md`; work is gated per vertical slice / 1 layer (`≤3` files / `~200` diff lines per batch). |
+| **Out-of-scope edits** | **Diff Allowlist Check:** Mandatory `git diff --name-only` verification before handoff or release (plus optional `.agents/.diff-allowlist` commit guard). |
+
+---
+
+## Roles Architecture
+
+### Core Pack (6 Roles — Installed by Default)
+
+| Role | Purpose | Can Edit Code? |
+|---|---|---|
+| `/role-asisten` | **Single Router & Entry Point** (Greenfield / Brownfield / Hotfix / MVP scope guardian); routes tasks and detects optional role signals. | No |
+| `/role-onboard` | Maps existing codebases and generates `docs/project-brief.md`, `docs/conventions.md`, `docs/project-map.md`, and `docs/glossary.md`. | Docs only |
+| `/role-database` | DDL schemas, idempotent migrations, foreign-key indexing, RLS, and *zero data loss* protocols. | Yes (DB/Schema) |
+| `/role-backend` | Stack-agnostic API & business logic: zero-trust validation, row locking, idempotency, webhook safety, and live registry checks. | Yes (Backend) |
+| `/role-frontend` | Anti-AI-Slop UI, *Schema Mirroring* (admin forms match 100% of DB columns), `120–250ms` micro-interactions, keyboard a11y, `tabular-nums`. | Yes (Frontend) |
+| `/role-inspektur` | **Clean-Room Auditor:** UI → API → DB trace, Multi-Pass Skeptical Audit, 5-Dimension Bug & *Variant Analysis*, Anti-Gaming, and *Diff Allowlist Check*. | **No (Read-Only)** |
+
+### On-Demand Specialist Roles (`npx kruai add <role>`)
+
+| Role | When `/role-asisten` Recommends Adding It | Can Edit Code? |
+|---|---|---|
+| `/role-blueprint` | Greenfield project with `≥ 3` tables or complex API contracts to lock in `docs/contract/` first. | No (Contracts only) |
+| `/role-tester` | Strict **Red-First TDD** & 8-dimension adversarial/boundary testing (`N-1 / N / N+1`). | **Test files only** |
+| `/role-security` | Auth, RBAC/IDOR, payments, webhooks, PII, or `ketat` risk profile (OWASP Top 10 / CWE). | **No (Read-Only)** |
+| `/role-simplifier` | Fat files (`> 600` lines) or duplicated logic (`≥ 2` places); *behavior-preserving* refactor with before/after metrics. | Yes (Refactor) |
+| `/role-research` | Comparing libraries, third-party APIs, or hosting via official docs, Context7, and live registry pings. | **No (Read-Only)** |
+| `/role-copywriter` | Product copy, UX microcopy, error messages, and anti-AI-text-slop documentation. | Docs / Copy |
+| `/role-devops` | Production `.env`, VPS/Docker audits, semver release gates, backups, and post-deploy smoke checks. | Config / CI / Tests |
+
+---
+
+## Hard Guardrails & CLI Commands
+
+Prompt rules alone rely on LLM compliance. KruAI includes `.agents/templates/hooks.json` (installed via `--with-hooks`, disabled by default so you can review before enabling) to enforce boundaries at the tool-execution layer:
+
+- **`kruai-destructive-command-guard` (`PreToolUse`):** Intercepts `git push --force`, `DROP TABLE`, `TRUNCATE`, and `rm -rf /`.
+- **`kruai-readonly-trust-boundary` (`PreToolUse`):** Blocks writes outside `docs/reports/`, `docs/handoff/`, `CHANGELOG.md`, and `docs/decisions.md` during locked audit sessions, and **blocks agents from editing `.agents/.readonly-session`, `.agents/.diff-allowlist`, or `.agents/hooks.json` themselves** (*Anti-Self-Tampering*).
+- **`kruai-hard-batch-cap` (`PreToolUse`):** Triggers `force_ask` if `≥ 3` non-doc code files are already modified in `git diff --name-only` and the agent attempts to edit a 4th code file without pausing to test.
+- **`kruai-diff-allowlist-check` (`PreToolUse`):** Checks `git diff --name-only` against `.agents/.diff-allowlist` on `git commit` / `git push`.
+
+### CLI Reference
+
 ```bash
-npx github:kangjessydev/kruai update --dry-run   # Pratinjau file BARU, UPDATE, dan KONFLIK LOKAL
-npx github:kangjessydev/kruai update             # Perbarui aman; file yang diubah lokal otomatis dipertahankan
-npx github:kangjessydev/kruai update --force     # Paksa timpa file konflik dengan versi starter terbaru
-```
-KruAI menyimpan sidik jari SHA-256 berkas bawaan di `.agents/.kruai-meta.json`. Untuk pembaruan yang sadar konteks penuh terhadap `docs/decisions.md`, `docs/conventions.md`, dan handoff `open`, panggil **`/role-asisten update`** di chat AI agar konflik diaudit dan dikonfirmasi terlebih dahulu.
-
----
-
-## 🧭 Cara Kerja Setiap Peran (Visual Workflow)
-
-KruAI bekerja layaknya sebuah studio rekayasa perangkat lunak profesional dengan pemisahan tugas tegas agar AI tidak halusinasi atau merusak kode:
-
-```text
-  ┌────────────────────────────────────────────────────────────────────────┐
-  │                           FASE 1: PERENCANAAN                          │
-  │                                                                        │
-  │    [ 🚪 /role-asisten ] ──► Pilih Mode: Greenfield / Brownfield / Hotfix│
-  │            │               (Proyek Baru: Desain, Fitur, conventions.md)│
-  │            ▼               (Proyek Lanjutan: langsung ke target / audit)│
-  │    [ 📐 /role-blueprint ] ─► Aktif: Kunci Kontrak Skema di docs/contract/│
-  └───────────────────────────────────┬────────────────────────────────────┘
-                                      │
-                                      ▼
-  ┌────────────────────────────────────────────────────────────────────────┐
-  │                         FASE 2: PEMBANGUNAN KODE                       │
-  │                                                                        │
-  │  [ 💾 /role-database ]                                                 │
-  │  Buat DDL, relasi, migrasi idempoten, foreign key index, & RLS.        │
-  │  Protokol Zero Data Loss. Update docs/contract/database-schema.md.     │
-  │            │                                                           │
-  │            ▼ (Handoff via docs/handoff/)                               │
-  │  [ ⚙️ /role-backend ]                                                  │
-  │  Stack-agnostic: arsitektur adaptif sesuai docs/conventions.md.        │
-  │  Validasi zero-trust, row locking, webhook guard & live registry ping. │
-  │            │                                                           │
-  │            ▼ (Handoff via docs/handoff/)                               │
-  │  ┌───────────────────────────────────┬───────────────────────────────┐ │
-  │  │ [ 🎨 /role-frontend ]             │ [ ✍️ /role-copywriter ]       │ │
-  │  │ Eksekusi UI Anti-AI Slop.         │ Tulis microcopy tombol aktif, │ │
-  │  │ Form 100% cermin kolom database.  │ pesan error solutif, headline,│ │
-  │  │ Micro-interactions 120-250ms.     │ & basmi klise AI (6 opsi).    │ │
-  │  └───────────────────────────────────┴───────────────────────────────┘ │
-  └───────────────────────────────────┬────────────────────────────────────┘
-                                      │
-                                      ▼
-  ┌────────────────────────────────────────────────────────────────────────┐
-  │                     FASE 3: PENJAMINAN MUTU (QA AUDIT)                 │
-  │                                                                        │
-  │    [ 🔍 /role-inspektur ] (Audit Murni - Dilarang Ubah Kode)           │
-  │    1. Multi-Pass Skeptical Audit (Concurrency, Webhook, IDOR, Console) │
-  │    2. Audit UI ──► API ──► DB, Anti-Slop, & Mode Reproduksi Bug.       │
-  │    3. Keluarkan Laporan Temuan (file:baris) & Tiket Perbaikan Handoff. │
-  └───────────────────────────────────┬────────────────────────────────────┘
-                                      │
-                                      ▼
-  ┌────────────────────────────────────────────────────────────────────────┐
-  │                    FASE 4: STABILISASI & CATATAN JEJAK                 │
-  │                                                                        │
-  │    [ 🚀 /role-devops ]  ──► Audit server, tag semver, backup & deploy  │
-  │    [ 📜 CHANGELOG.md ]  ──► Catat penambahan, ubahan, & alasan hapus   │
-  └────────────────────────────────────────────────────────────────────────┘
+npx github:kangjessydev/kruai init [target] [--full] [--with-hooks] [--ide antigravity|cursor|copilot|all] [--dry-run]
+npx github:kangjessydev/kruai update [target] [--full] [--dry-run] [--force]
+npx github:kangjessydev/kruai add <role...>       # e.g. role-tester strict-qa-reviewer
+npx github:kangjessydev/kruai remove <role...>    # Remove optional roles cleanly
+npx github:kangjessydev/kruai list                # Show installed vs available roles
+npx github:kangjessydev/kruai lock-readonly       # Lock .agents/.readonly-session before audit
+npx github:kangjessydev/kruai unlock              # Unlock after audit
+npx github:kangjessydev/kruai doctor              # Verify 14/14 core components
 ```
 
----
-
-### 🌐 Bagaimana KruAI Mengonsumsi Skill / Standar Luar? (Apakah Didownload?)
-
-> [!NOTE]
-> **Prinsip Ringan & Bebas Sampah (Zero Bloat):**  
-> KruAI **TIDAK mendownload seluruh repositori pihak ketiga** ke proyek Anda.
-> 
-> 1. **Intisari Emas (The Core Principles):** Standar terbaik komunitas (seperti *Vercel Guidelines*, *Supabase Best Practices*, dan *Marketing Skills*) sudah kami sarikan ke berkas panduan ringan di folder `.agents/references/`. Beratnya hanya beberapa kilobyte!
-> 2. **Pencarian Real-Time (Just-In-Time):** Jika sebuah peran membutuhkan referensi pustaka khusus yang sangat spesifik, AI hanya membaca halaman web resminya secara dinamis saat diperlukan, lalu menerapkan kodenya ke proyek Anda.
-> 3. **Hasilnya:** Proyek Anda tetap bersih, ringan, dan tidak dipenuhi oleh ribuan file sampah repositori luar.
+> **Smart Update:** `kruai update` tracks SHA-256 hashes in `.agents/.kruai-meta.json` so your `docs/`, `hooks.json`, `Custom Project Tools`, and local skill overrides are never silently overwritten.
 
 ---
 
-## 👥 Roster Tim Peran (Kru)
+## Multi-Agent Synergy (`/swarm`, `/teamwork`) & Remote Web App Mode
 
-Ketik `/role` di antarmuka chat AI Anda untuk memanggil kru:
-
-| Shortcut | Status | Tugas Utama | Wewenang Kode |
-|---|---|---|---|
-| `/role-asisten` | ✅ **Aktif** | Pintu masuk utama (Mode Greenfield, Brownfield, & Fast-Track Hotfix): inisialisasi proyek baru, gali kebutuhan, tulis brief. | ❌ Hanya Baca |
-| `/role-onboard` | ✅ **Aktif** | Memahami proyek lanjutan: ekstrak stack, hasilkan `docs/conventions.md`, petakan fitur, bangun glossary, rekonsiliasi `.agents/`. | ❌ Hanya Baca |
-| `/role-blueprint`| ✅ **Aktif** | Arsitek kontrak: satu-satunya sumber kebenaran skema API & DB (`docs/contract/`) sebelum koding dimulai. | ❌ Hanya Baca |
-| `/role-database` | ✅ **Aktif** | Perancang skema DB, indexing B-Tree/Composite, migrasi idempoten, dan zero data loss. | ✍️ **Ubah Kode** |
-| `/role-backend`  | ✅ **Aktif** | Pembangun backend *stack-agnostic*: arsitektur adaptif sesuai `conventions.md`, validasi zero-trust, anti-race condition, & webhook guard. | ✍️ **Ubah Kode** |
-| `/role-frontend` | ✅ **Aktif** | Pembangun UI patuh doktrin visual, anti-AI slop, schema mirroring (form lengkap), dan micro-interactions. | ✍️ **Ubah Kode** |
-| `/role-copywriter`| ✅ **Aktif** | Penulis teks produk, microcopy antarmuka, headline penjualan, dan pembasmi klise AI (6 opsi kerangka). | ⚠️ Terbatas (Docs/Teks) |
-| `/role-inspektur`| ✅ **Aktif** | **Auditor Kunci:** *Multi-Pass Skeptical Audit* (UI → API → DB, concurrency, webhook, Console tampering, dummy, & anti-slop). | ❌ Hanya Baca |
-| `/role-devops`   | ✅ **Aktif** | Pengawal build, tes, audit server *read-only*, tag rilis semver, backup, deploy terkendali & *live smoke check*. | ⚠️ Terbatas (Config/CI/Tests) |
-| `/role-security` | 📝 Rencana | Penguji celah keamanan OWASP Top 10, validasi IDOR, dan audit kebocoran kredensial. | ❌ Hanya Baca |
+- **`/swarm` & `/teamwork` (Google Antigravity):** Use `/swarm` for parallel execution and KruAI as the engineering SOP — e.g., a Coordinator assigns `be-worker` (`role-backend`) and `fe-worker` (`role-frontend`) in isolated `share` worktrees, while `qa-verifier` (`role-inspektur` + `role-tester`) audits the diff in a separate clean-room context. See [.agents/references/orchestrator-and-hooks-guide.md](./.agents/references/orchestrator-and-hooks-guide.md).
+- **Remote Web App Mode (`antigravity.google.com`):** [AGENTS.md](./AGENTS.md) makes KruAI self-contained when loaded directly from GitHub without local CLI or MCP servers, instructing cloud agents to fall back to repo files + web search and include explicit `git diff --name-only` proof.
 
 ---
 
-## 🎬 Proyek Animasi Video (`v1 Beta` — Eksperimental)
+## Standalone Skill: `strict-qa-reviewer`
 
-> [!NOTE]
-> **Status `v1 Beta` (Jalur Uji Coba Non-Web):**  
-> Fokus utama starter KruAI saat ini masih pada proyek **Website & Aplikasi**. Untuk pengguna yang ingin bereksperimen membuat **video iklan produk fisik berbasis kode** (misalnya dengan Remotion, Motion Canvas, Blender Python `bpy`, atau FFmpeg), tersedia jalur khusus **`v1 Beta`** yang langsung melewati alur website dan mengunci proyek agar tidak bercampur aduk dengan kode web.  
-> Pemisahan paket profil fisik penuh (`--profile web` / `--profile video-animation`) direncanakan hadir pada **`v0.3.0`**.
+Need adversarial code review and Red-First QA in a project **without** installing the full KruAI role system?
 
-### Cara Memanggil Langsung ke Proyek Animasi Video (Bukan ke Web)
-1. Buat **folder proyek baru terpisah** (jangan digabung dengan folder proyek website Anda) dan pasang KruAI:
-   ```bash
-   mkdir proyek-animasi-v1-beta && cd proyek-animasi-v1-beta
-   npx github:kangjessydev/kruai init
-   ```
-2. Di chat IDE (**Antigravity / Cursor / Copilot**), panggil langsung:
-   ```text
-   /role-asisten video
-   ```
-   *(alias yang juga didukung: `/role-asisten animasi`)*
-
-### Apa yang Terjadi Saat `/role-asisten video` Dipanggil?
-- **Auto-Skip Jalur Web & *Domain Lock Beta*:** Asisten membaca [references/video-animation-v1-beta.md](.agents/references/video-animation-v1-beta.md) secara *on-demand* (0 beban token pada proyek website), mengunci `Domain: video-animation (v1 Beta)` di `docs/project-brief.md`, dan langsung melewati seluruh wawancara website/database/frontend.
-- **Anti *Blank-Page* (5 Paket Rekomendasi):** Jika Anda belum punya bayangan gaya video, asisten menawarkan 5 paket iklan produk fisik siap pilih (*E-Commerce Punchy 2D*, *Premium Showcase*, *Explainer Vektor*, *UGC/AI Video Hybrid*, hingga *Luxury 3D Hybrid*).
-- ***Stack Disclosure Gate*:** Sebelum menyetujui stack, asisten wajib menjelaskan secara transparan **biaya & lisensi** (misal Remotion gratis `$0` untuk individu/tim ≤ 3 anggota dan berbayar untuk ≥ 4 anggota, Motion Canvas & Manim `MIT` gratis, Blender `bpy` hasil render bebas komersial), **akun/API eksternal**, **kebutuhan lokal** (Node.js/FFmpeg/GPU), dan **daftar aset** yang perlu disiapkan.
-- **Alur 6 Peran Video & Hemat Token:** `role-asisten` → `role-director` (kunci copy + `docs/contract/storyboard.md`) → `role-animator` (komponen modular ber-frame lokal `0` maksimal ~120 baris/scene & *Phase-Gating*) → `role-inspektur` (Audit Lapis 1 CLI + Audit Lapis 2 **1 gambar *Contact Sheet*** terhadap 6 aturan *Anti-AI-Slop* termasuk *Safe Zone* Reels/TikTok) → `role-producer` (ekspor MP4 + verifikasi `ffprobe` dengan izin eksplisit user).
-- **Paket Uji Coba yang Disarankan untuk Pemula:** **Remotion** (100% lokal, `$0` ≤ 3 orang, 0 akun API eksternal), **1 produk fisik kemasan botol/tunggal** (serum, parfum, minuman botol, tumbler), format vertikal **`9:16` (`1080 × 1920`, `30 FPS`, `15 detik`)** dalam 4 scene modular + 1 file musik `.mp3` lokal bebas royalti.
+Use our standalone, zero-dependency skill at [standalone-skills/strict-qa-reviewer/SKILL.md](./standalone-skills/strict-qa-reviewer/SKILL.md) (or install it directly with `npx github:kangjessydev/kruai add strict-qa-reviewer`). It bundles:
+- **Multi-Pass Skeptical Audit** (Concurrency/TOCTOU, IDOR/RBAC, Client Tampering, UI→API→DB sync, Anti-Slop UI)
+- **5-Dimension Bug Hunt & Mandatory Variant Analysis**
+- **Red-First TDD & 8-Dimension Adversarial Testing**
+- **Clean-Room Trust Boundary, Anti-Gaming & Diff Allowlist Check**
 
 ---
 
-## 📚 Perpustakaan Referensi Terbuka (Atribusi Transparan)
+## Open Attribution & License
 
-KruAI mengadopsi standar rekayasa kelas dunia secara terbuka tanpa klaim sepihak:
-* **Anti-AI Slop UI:** Diadopsi dari *Vercel Web Interface Guidelines* & W3C WCAG 2.1 ([references/anti-ai-slop-ui.md](.agents/references/anti-ai-slop-ui.md)).
-* **Copywriting & UX Writing (Anti-AI Text Slop):** 5 kerangka komunitas (`marketingskills`, `ux-writing-skill`, dll.) + Opsi Sintesis Mandiri berkejujuran ([references/copywriting-frameworks.md](.agents/references/copywriting-frameworks.md)).
-* **Arsitektur Backend & Database:** Diadopsi dari *agent-skills-hub* & *Supabase Postgres Best Practices* ([references/backend-architecture-best-practices.md](.agents/references/backend-architecture-best-practices.md)).
-* **Keamanan Transaksi, Concurrency & State:** Prinsip *Zero-Trust Payload*, *ACID Row Locking*, *Payment Webhook State Machine*, *Cache Hygiene*, & *External API Contract Check* ([references/transaction-and-state-security.md](.agents/references/transaction-and-state-security.md)).
-* **Panduan Model Orchestrator & Lifecycle Hooks:** Panduan memilih `Orchestrator (Neon/Argon)` vs `Hydrogen` dan konfigurasi `.agents/hooks.json` ([references/orchestrator-and-hooks-guide.md](.agents/references/orchestrator-and-hooks-guide.md)).
-* **Panduan Proyek Animasi Video (`v1 Beta`):** Matriks 5 stack video, *Stack Disclosure Gate*, arsitektur multi-scene frame lokal, standar *Anti-AI-Slop* `9:16`, dan Audit *Contact Sheet* ([references/video-animation-v1-beta.md](.agents/references/video-animation-v1-beta.md)).
-* **Matriks Spesifikasi Fitur:** Pola Generik Lintas Domain (*CRUD Admin*, *Dashboard/Reporting*, *File Upload*) & modul Auth, Katalog, Checkout, Media Studio ([references/feature-matrix.md](.agents/references/feature-matrix.md)).
-* **Multi-Dimensional Design Tokens:** Gaya desain independen (Minimalist, Luxury, Studio Dark, Neo-Brutalism) ([references/design-styles.md](.agents/references/design-styles.md)).
+KruAI openly attributes the engineering standards it synthesizes:
+- **UI & Accessibility:** *Vercel Web Interface Guidelines* (v1.0.0), W3C WCAG 2.1, `pbakaus/impeccable` (Apache-2.0), `jakubkrehel/skills` (MIT), NN/g 10 Heuristics, Material Design 3, Apple HIG, *Refactoring UI*.
+- **Testing & Bug Hunting:** Kent Beck's *Red-First TDD* (`obra/superpowers@test-driven-development`), *Systematic Debugging* (`obra/superpowers`), *Sharp Edges*, *Variant Analysis*, *Property-Based* & *Mutation Testing* (`trailofbits/skills`).
+- **Security & Backend:** OWASP Top 10, CWE, *Supabase Postgres Best Practices*, DuoDiscover (*Clean-Room Trust Boundary*, *Audit Anti-Gaming*, *Diff Allowlist Check*).
+- **Copywriting:** `marketingskills`, `ux-writing-skill`, `ux-microcopy-audit`, `design-system-tone`, `tech-docs`.
 
----
-
-## ⚡ Prinsip Kerja KruAI
-
-1. **Progressive Reading (Baca 1 Buku Inti):** AI tidak dipaksa membaca ratusan buku referensi sekaligus. Asisten mensintesis aturan ke `docs/conventions.md` khusus untuk stack terpilih (misal: LaraVue, Next.js). Peran pembangun hanya membaca file tersebut.
-2. **Context Window Guard & Phase-Gating:** Tugas dibatasi per **1 *vertical slice* fitur atau 1 layer domain** (maksimal ≤8 file / ≤400 baris kode; ≤3–5 file kritis untuk modul transaksi/risiko `ketat`), dan wajib dipecah per fase jika melintasi DB + Backend + Frontend agar AI tidak hilang ingatan.
-3. **Schema Mirroring Rule:** Form di sisi admin WAJIB mencerminkan 100% kolom database. Dilarang menyunat form demi mengejar fast-working.
-4. **Live Registry Ping:** Dilarang menebak versi dependensi dari data training lama. KruAI memverifikasi versi rilis real-time langsung ke registry resmi (`npm view`, `composer show`, `curl pypi`).
-
----
-
-## 🗺️ Roadmap Distribusi
-
-- [x] **Fase 1: Core Agent Roles & Protocol** (Selesai — Struktur `.agents/` lokal teruji).
-- [x] **Fase 2: NPM CLI Scaffolder (`bin/kruai.js`)** (Selesai — Mendukung `init`, `update`, `doctor`, Smart Update, Multi-IDE `--ide`, `--with-hooks`, dan test suite `node:test`).
-- [ ] **Fase 2.5 (`v0.3.0`): Core + Exclusive Profile Pack (`--profile web|video-animation`)** (Pemisahan profil fisik penuh agar tiap proyek 100% terisolasi domain; jalur uji coba `/role-asisten video` **v1 Beta** sudah tersedia saat ini).
-- [ ] **Fase 3: KruAI MCP Server** (Menyediakan server Model Context Protocol terpusat di GitHub dengan shared learning database).
-
----
-
-## 🤝 Cara Berkontribusi & Kirim Masukan (Bikin KruAI Makin Pintar)
-
-KruAI berkembang lewat pengalaman nyata komunitas secara aman dan menjaga privasi:
-
-1. **Punya Trik / Pola Rekayasa Baru?**  
-   Jika Anda menemukan pola arsitektur yang bagus atau mengatasi masalah framework tertentu, buka [GitHub Issues](https://github.com/kangjessydev/kruai/issues) dengan label `saran` atau `resep`.
-2. **Menemukan Celah / Bug?**  
-   Laporkan langsung via [GitHub Issues](https://github.com/kangjessydev/kruai/issues).
-3. **Pembaruan Kolektif:**  
-   Saran yang disetujui akan dimasukkan ke katalog referensi resmi KruAI. Pengguna lain di seluruh dunia otomatis mendapatkan ilmu baru tersebut cukup dengan memperbarui instalasi mereka!
-
----
-
-## 📄 Lisensi
-
-Open Source di bawah lisensi MIT.
-
+Licensed under the **MIT License**. See [CHANGELOG.md](./CHANGELOG.md) for full release history and removal rationales.

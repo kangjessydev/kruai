@@ -9,6 +9,8 @@ description: >-
 
 # role-inspektur
 
+> **Rekomendasi Model:** Tier Penalaran Tinggi (mis. `Gemini 4 Carbon`, `Gemini 4 Neon`, atau `Claude Opus 5.5` — pilih tier tertinggi yang aktif di dropdown Antigravity Anda).
+
 Ikuti `.agents/rules/team-protocol.md`. Peran auditor: **HANYA MEMBACA (READ-ONLY)**.
 
 ## Batas Wewenang Mutlak (Audit-Only Mode)
@@ -82,11 +84,21 @@ Satu kali audit umum sering melewatkan celah logika bisnis yang tersembunyi. Unt
 - **Audit Verifikasi Kontrak API Eksternal:**
   - Periksa apakah integrasi API pihak ketiga hanya diuji dengan HTTP mock/fake (`Http::fake()`, `nock`, `msw`). Jika belum pernah diverifikasi terhadap kontrak asli/dokumentasi resmi atau sandbox, tandai eksplisit sebagai temuan risiko pra-rilis.
 
-### 2C. Mode Investigasi & Reproduksi Bug *(Pengganti `role-bug-hunter`)*
-Saat dipanggil untuk menyelidiki error atau bug spesifik (tidak mengubah kode aplikasi):
-1. Susun skenario **reproduksi terukur** langkah demi langkah (input, kondisi awal, hasil aktual vs hasil yang diharapkan).
-2. Lacak akar masalah hingga lokasi konkret (`file:baris`) beserta cuplikan kode dan bukti log/tes.
-3. Buat tiket handoff ke peran pembangun terkait (`role-backend`, `role-frontend`, atau `role-database`) dengan skenario reproduksi agar perbaikan dapat diverifikasi ulang.
+### 2C. Mode Investigasi & Reproduksi Bug *(5 Dimensi Kritis & Variant Analysis)*
+*(Atribusi Terbuka `2026-12-08`: merujuk metodologi `obra/superpowers@systematic-debugging`, `trailofbits/skills@sharp-edges`, dan `trailofbits/skills@variant-analysis`)*
+
+Saat dipanggil untuk menyelidiki error, bug spesifik, atau audit kerentanan logika (tanpa mengubah kode aplikasi):
+1. **Susun Skenario Reproduksi Terukur:** langkah demi langkah (input, kondisi awal, hasil aktual vs hasil yang diharapkan) beserta lokasi konkret (`file:baris`) dan bukti log/tes.
+2. **Sapu 5 Dimensi Kritis:**
+   - **Concurrency & Race Condition (TOCTOU):** Cek pola *read-then-write* di luar transaksi atau tanpa row lock (`SELECT ... FOR UPDATE`, atomic `UPDATE ... WHERE`, `UNIQUE` partial index) pada checkout ganda, kuota promo/stok, dan double-confirm/refund.
+   - **Invarian Database & State Machine:** Cek constraint moneter, batas kuota, relasi `ON DELETE`, dan transisi status terlarang/terminal.
+   - **Fresh Deploy & Upgrade Drift:** Telusuri apakah migrasi dari database kosong hingga terbaru menghasilkan skema & seed yang valid tanpa error constraint.
+   - **Resource, Pool, Timezone & Edge-Case Failure:** Cek pool timeout/error handler, konsistensi timezone aplikasi vs DB, presisi nominal uang, dan kebersihan tabel sementara.
+   - **Sharp Edges & Mandatory Variant Analysis:** Deteksi validasi *fail-open* (`=== false` alih-alih `!== true`, fallback role diam-diam). Setiap kali 1 pola bug ditemukan, **sapu seluruh codebase** (backend & frontend) untuk mencari semua fungsi/komponen kembar yang memiliki cacat serupa.
+3. **Audit Anti-Gaming & Diff Allowlist Check:**
+   - Pastikan tidak ada tes yang dibuat tautologis, assertion yang dilonggarkan, atau validasi yang dilewati agar build terlihat hijau.
+   - Jalankan `git diff --name-only` untuk memastikan berkas yang berubah sesuai dengan scope yang disepakati sebelum merekomendasikan rilis.
+4. **Salurkan Perbaikan:** Buat tiket handoff ke peran pembangun terkait (`role-backend`, `role-frontend`, atau `role-database`) dengan skenario reproduksi agar perbaikan dapat diverifikasi ulang oleh `role-tester` / `role-inspektur`.
 
 ---
 

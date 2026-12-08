@@ -72,7 +72,7 @@ test('Guard src === dest rejects init and update on KruAI source repo', () => {
   assert.match(updateSelf.stderr, /repositori sumber KruAI sendiri/);
 });
 
-test('init creates clean .agents without internal docs/, 4-col glossary, and doctor validates 17/17', () => {
+test('init creates Core-6 .agents without internal docs/, 4-col glossary, and doctor validates 14/14', () => {
   const tmpDir = makeTempDir();
   try {
     const emptyDoctor = runCli(['doctor'], tmpDir);
@@ -84,6 +84,8 @@ test('init creates clean .agents without internal docs/, 4-col glossary, and doc
     assert.equal(fs.existsSync(path.join(tmpDir, '.agents', 'rules', 'team-protocol.md')), true);
     assert.equal(fs.existsSync(path.join(tmpDir, '.agents', 'docs')), false);
     assert.equal(fs.existsSync(path.join(tmpDir, 'docs', 'decisions.md')), true);
+    assert.equal(fs.existsSync(path.join(tmpDir, '.agents', 'skills', 'role-inspektur', 'SKILL.md')), true);
+    assert.equal(fs.existsSync(path.join(tmpDir, '.agents', 'skills', 'role-devops', 'SKILL.md')), false);
 
     const glossary = fs.readFileSync(path.join(tmpDir, 'docs', 'glossary.md'), 'utf8');
     assert.match(
@@ -93,12 +95,18 @@ test('init creates clean .agents without internal docs/, 4-col glossary, and doc
 
     const okDoctor = runCli(['doctor'], tmpDir);
     assert.equal(okDoctor.status, 0);
-    assert.match(okDoctor.stdout, /17\/17 komponen aktif/);
+    assert.match(okDoctor.stdout, /14\/14 komponen inti aktif/);
 
-    fs.rmSync(path.join(tmpDir, '.agents', 'skills', 'role-devops', 'SKILL.md'));
+    fs.rmSync(path.join(tmpDir, '.agents', 'skills', 'role-inspektur', 'SKILL.md'));
     const brokenDoctor = runCli(['doctor'], tmpDir);
     assert.equal(brokenDoctor.status, 1);
-    assert.match(brokenDoctor.stdout, /16\/17 komponen aktif/);
+    assert.match(brokenDoctor.stdout, /13\/14 komponen inti aktif/);
+
+    // init --full installs all 13 roles
+    const fullInitRes = runCli(['init', tmpDir, '--full']);
+    assert.equal(fullInitRes.status, 0, fullInitRes.stderr);
+    const installedSkills = fs.readdirSync(path.join(tmpDir, '.agents', 'skills'));
+    assert.equal(installedSkills.length, 13);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -212,7 +220,7 @@ test('All skills have valid YAML frontmatter matching folder names', () => {
     .map((d) => d.name)
     .sort();
 
-  assert.equal(skillDirs.length, 9);
+  assert.equal(skillDirs.length, 13);
 
   for (const dirName of skillDirs) {
     const skillPath = path.join(skillsRoot, dirName, 'SKILL.md');
@@ -276,6 +284,57 @@ test('templates/hooks.json is valid JSON, disabled by default, and guard script 
     encoding: 'utf8',
   });
   assert.equal(JSON.parse(safeOut).decision, 'allow');
+
+  // Test kruai-readonly-trust-boundary
+  const roCmd = parsed['kruai-readonly-trust-boundary'].PreToolUse[0].hooks[0].command;
+  const roDeny = execFileSync(roCmd, {
+    shell: true,
+    env: { ...process.env, KRUAI_READONLY_ROLE: '1' },
+    input: JSON.stringify({ toolCall: { args: { Path: 'src/app.ts' } } }),
+    encoding: 'utf8',
+  });
+  assert.equal(JSON.parse(roDeny).decision, 'deny');
+
+  const roAllowReport = execFileSync(roCmd, {
+    shell: true,
+    env: { ...process.env, KRUAI_READONLY_ROLE: '1' },
+    input: JSON.stringify({ toolCall: { args: { Path: 'docs/reports/2026-12-08-audit.md' } } }),
+    encoding: 'utf8',
+  });
+  assert.equal(JSON.parse(roAllowReport).decision, 'allow');
+
+  // Anti-Self-Tampering: deny editing .agents/hooks.json or .agents/.readonly-session even when KRUAI_READONLY_ROLE is unset
+  const roTamperHooks = execFileSync(roCmd, {
+    shell: true,
+    input: JSON.stringify({ toolCall: { args: { Path: '.agents/hooks.json' } } }),
+    encoding: 'utf8',
+  });
+  assert.equal(JSON.parse(roTamperHooks).decision, 'deny');
+
+  const roTamperLock = execFileSync(roCmd, {
+    shell: true,
+    input: JSON.stringify({ toolCall: { args: { Path: '.agents/.readonly-session' } } }),
+    encoding: 'utf8',
+  });
+  assert.equal(JSON.parse(roTamperLock).decision, 'deny');
+
+  // Test kruai-hard-batch-cap
+  const batchCmd = parsed['kruai-hard-batch-cap'].PreToolUse[0].hooks[0].command;
+  const batchAllowDoc = execFileSync(batchCmd, {
+    shell: true,
+    input: JSON.stringify({ toolCall: { args: { Path: 'docs/reports/notes.md' } } }),
+    encoding: 'utf8',
+  });
+  assert.equal(JSON.parse(batchAllowDoc).decision, 'allow');
+
+  // Test kruai-diff-allowlist-check
+  const diffCmd = parsed['kruai-diff-allowlist-check'].PreToolUse[0].hooks[0].command;
+  const diffAllow = execFileSync(diffCmd, {
+    shell: true,
+    input: JSON.stringify({ toolCall: { args: { CommandLine: 'git status' } } }),
+    encoding: 'utf8',
+  });
+  assert.equal(JSON.parse(diffAllow).decision, 'allow');
 });
 
 test('Anti-regression checks across .agents/ and README.md', () => {
@@ -322,7 +381,7 @@ test('Smart Update: .kruai-meta.json, --dry-run, local conflict guard, auto-upda
     assert.equal(fs.existsSync(metaPath), true);
     const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
     assert.equal(meta.version, pkg.version);
-    assert.match(meta.files['skills/role-devops/SKILL.md'], /^[a-f0-9]{64}$/);
+    assert.match(meta.files['skills/role-inspektur/SKILL.md'], /^[a-f0-9]{64}$/);
 
     // 3. Simulate older unmodified file (hash matches old content) + local custom modification
     const teamProtoPath = path.join(tmpDir, '.agents', 'rules', 'team-protocol.md');
@@ -335,9 +394,9 @@ test('Smart Update: .kruai-meta.json, --dry-run, local conflict guard, auto-upda
       .digest('hex');
     fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf8');
 
-    const devopsPath = path.join(tmpDir, '.agents', 'skills', 'role-devops', 'SKILL.md');
-    const localCustomDevops = '# Custom CloudPanel DevOps override\n';
-    fs.writeFileSync(devopsPath, localCustomDevops, 'utf8');
+    const inspekturPath = path.join(tmpDir, '.agents', 'skills', 'role-inspektur', 'SKILL.md');
+    const localCustomInspektur = '# Custom Inspektur override\n';
+    fs.writeFileSync(inspekturPath, localCustomInspektur, 'utf8');
 
     const newHelperPath = path.join(tmpDir, '.agents', 'references', 'anti-ai-slop-ui.md');
     fs.rmSync(newHelperPath);
@@ -351,9 +410,9 @@ test('Smart Update: .kruai-meta.json, --dry-run, local conflict guard, auto-upda
     assert.match(dryOut, /Versi terpasang: v0\.1\.0/);
     assert.match(dryOut, /BARU \(1\):[\s\S]*references\/anti-ai-slop-ui\.md/);
     assert.match(dryOut, /UPDATE \(1\):[\s\S]*rules\/team-protocol\.md/);
-    assert.match(dryOut, /KONFLIK LOKAL \(1\):[\s\S]*skills\/role-devops\/SKILL\.md/);
+    assert.match(dryOut, /KONFLIK LOKAL \(1\):[\s\S]*skills\/role-inspektur\/SKILL\.md/);
     assert.equal(fs.readFileSync(teamProtoPath, 'utf8'), oldProtoText);
-    assert.equal(fs.readFileSync(devopsPath, 'utf8'), localCustomDevops);
+    assert.equal(fs.readFileSync(inspekturPath, 'utf8'), localCustomInspektur);
     assert.equal(fs.existsSync(newHelperPath), false);
     assert.equal(fs.readFileSync(metaPath, 'utf8'), metaBeforeDry);
 
@@ -367,25 +426,25 @@ test('Smart Update: .kruai-meta.json, --dry-run, local conflict guard, auto-upda
       fs.readFileSync(teamProtoPath, 'utf8'),
       fs.readFileSync(path.join(REPO_ROOT, '.agents', 'rules', 'team-protocol.md'), 'utf8')
     );
-    assert.equal(fs.readFileSync(devopsPath, 'utf8'), localCustomDevops);
+    assert.equal(fs.readFileSync(inspekturPath, 'utf8'), localCustomInspektur);
 
     // 6. update --force overwrites conflicted local file and updates hash in .kruai-meta.json
     const forceUpdate = runCli(['update', tmpDir, '--force']);
     assert.equal(forceUpdate.status, 0, forceUpdate.stderr);
-    const starterDevops = fs.readFileSync(
-      path.join(REPO_ROOT, '.agents', 'skills', 'role-devops', 'SKILL.md'),
+    const starterInspektur = fs.readFileSync(
+      path.join(REPO_ROOT, '.agents', 'skills', 'role-inspektur', 'SKILL.md'),
       'utf8'
     );
-    assert.equal(fs.readFileSync(devopsPath, 'utf8'), starterDevops);
+    assert.equal(fs.readFileSync(inspekturPath, 'utf8'), starterInspektur);
     const updatedMeta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
     assert.equal(
-      updatedMeta.files['skills/role-devops/SKILL.md'],
-      crypto.createHash('sha256').update(starterDevops).digest('hex')
+      updatedMeta.files['skills/role-inspektur/SKILL.md'],
+      crypto.createHash('sha256').update(starterInspektur).digest('hex')
     );
 
     // 7. Legacy project without .kruai-meta.json protects differing skill file until --force
     fs.rmSync(metaPath);
-    fs.writeFileSync(devopsPath, localCustomDevops, 'utf8');
+    fs.writeFileSync(inspekturPath, localCustomInspektur, 'utf8');
 
     const legacyDry = runCli(['update', tmpDir, '--dry-run']);
     assert.equal(legacyDry.status, 0);
@@ -393,16 +452,16 @@ test('Smart Update: .kruai-meta.json, --dry-run, local conflict guard, auto-upda
 
     const legacyUpdate = runCli(['update', tmpDir]);
     assert.equal(legacyUpdate.status, 0);
-    assert.equal(fs.readFileSync(devopsPath, 'utf8'), localCustomDevops);
+    assert.equal(fs.readFileSync(inspekturPath, 'utf8'), localCustomInspektur);
 
     // Second legacy update still protects the unresolved file instead of overwriting it
     const legacyUpdate2 = runCli(['update', tmpDir]);
     assert.equal(legacyUpdate2.status, 0);
-    assert.equal(fs.readFileSync(devopsPath, 'utf8'), localCustomDevops);
+    assert.equal(fs.readFileSync(inspekturPath, 'utf8'), localCustomInspektur);
 
     const legacyForce = runCli(['update', tmpDir, '--force']);
     assert.equal(legacyForce.status, 0);
-    assert.equal(fs.readFileSync(devopsPath, 'utf8'), starterDevops);
+    assert.equal(fs.readFileSync(inspekturPath, 'utf8'), starterInspektur);
     assert.equal(fs.existsSync(metaPath), true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -419,35 +478,85 @@ test('role-asisten skill documents /role-asisten update reconciliation workflow'
   assert.match(asistenSkill, /docs\/decisions\.md/);
 });
 
-test('Proyek Animasi Video v1 Beta: reference, /role-asisten video routing, and README docs', () => {
-  const videoRefPath = path.join(REPO_ROOT, '.agents', 'references', 'video-animation-v1-beta.md');
-  assert.equal(fs.existsSync(videoRefPath), true, 'Missing .agents/references/video-animation-v1-beta.md');
-
-  const videoRef = fs.readFileSync(videoRefPath, 'utf8');
-  for (const requiredToken of [
-    'Stack Disclosure Gate',
-    'Safe Zone',
-    'Contact Sheet',
-    'role-director',
-    'role-animator',
-    'role-producer',
-  ]) {
-    assert.equal(
-      videoRef.includes(requiredToken),
-      true,
-      `Missing '${requiredToken}' in video-animation-v1-beta.md`
-    );
-  }
+test('Video Animation v1 Beta is archived and removed from active surface (anti-regression)', () => {
+  assert.equal(
+    fs.existsSync(path.join(REPO_ROOT, '.agents', 'references', 'video-animation-v1-beta.md')),
+    false
+  );
+  assert.equal(
+    fs.existsSync(path.join(REPO_ROOT, 'archive', 'video-animation', 'video-animation-v1-beta.md')),
+    true
+  );
+  assert.equal(
+    fs.existsSync(path.join(REPO_ROOT, 'archive', 'video-animation', 'README.md')),
+    true
+  );
 
   const asistenSkill = fs.readFileSync(
     path.join(REPO_ROOT, '.agents', 'skills', 'role-asisten', 'SKILL.md'),
     'utf8'
   );
-  assert.match(asistenSkill, /\/role-asisten video/);
-  assert.match(asistenSkill, /video-animation-v1-beta\.md/);
-  assert.match(asistenSkill, /Domain Lock/);
+  assert.equal(/\/role-asisten video/.test(asistenSkill), false);
+});
 
-  const readmeContent = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
-  assert.match(readmeContent, /\/role-asisten video/);
-  assert.match(readmeContent, /v1 Beta/);
+test('CLI list, add, remove, lock-readonly, unlock, and /swarm guide', () => {
+  const tmpDir = makeTempDir('kruai-ondemand-');
+  try {
+    assert.equal(runCli(['init', tmpDir]).status, 0);
+
+    const listRes = runCli(['list'], tmpDir);
+    assert.equal(listRes.status, 0);
+    assert.match(listRes.stdout, /Core Pack/);
+    assert.match(listRes.stdout, /role-tester/);
+
+    const addRes = runCli(['add', 'role-tester', 'strict-qa-reviewer'], tmpDir);
+    assert.equal(addRes.status, 0, addRes.stderr);
+    assert.equal(fs.existsSync(path.join(tmpDir, '.agents', 'skills', 'role-tester', 'SKILL.md')), true);
+    assert.equal(fs.existsSync(path.join(tmpDir, '.agents', 'skills', 'strict-qa-reviewer', 'SKILL.md')), true);
+
+    const rmAsistenBlocked = runCli(['remove', 'role-asisten'], tmpDir);
+    assert.equal(rmAsistenBlocked.status, 1);
+
+    const rmTester = runCli(['remove', 'role-tester'], tmpDir);
+    assert.equal(rmTester.status, 0);
+    assert.equal(fs.existsSync(path.join(tmpDir, '.agents', 'skills', 'role-tester')), false);
+
+    assert.equal(runCli(['lock-readonly'], tmpDir).status, 0);
+    assert.equal(fs.existsSync(path.join(tmpDir, '.agents', '.readonly-session')), true);
+    assert.equal(runCli(['unlock'], tmpDir).status, 0);
+    assert.equal(fs.existsSync(path.join(tmpDir, '.agents', '.readonly-session')), false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  const guide = fs.readFileSync(
+    path.join(REPO_ROOT, '.agents', 'references', 'orchestrator-and-hooks-guide.md'),
+    'utf8'
+  );
+  for (const token of ['/swarm', '/teamwork', 'Gemini 4 Carbon', 'kruai-hard-batch-cap']) {
+    assert.equal(guide.includes(token), true, `Missing '${token}' in orchestrator-and-hooks-guide.md`);
+  }
+});
+
+test('Single Router, Web App Remote Mode (AGENTS.md), and Standalone Strict QA Skill', () => {
+  const asistenSkill = fs.readFileSync(
+    path.join(REPO_ROOT, '.agents', 'skills', 'role-asisten', 'SKILL.md'),
+    'utf8'
+  );
+  for (const token of ['Single Router Otomatis', 'list-role', '<role>-topic', '/role-asisten mvp']) {
+    assert.equal(asistenSkill.includes(token), true, `Missing '${token}' in role-asisten/SKILL.md`);
+  }
+
+  const rootAgentsMd = fs.readFileSync(path.join(REPO_ROOT, 'AGENTS.md'), 'utf8');
+  assert.match(rootAgentsMd, /Mode Web App \/ Remote Agents/);
+  assert.match(rootAgentsMd, /Clean-Room Trust Boundary/);
+  assert.match(rootAgentsMd, /Diff Allowlist Check/);
+
+  const standalonePath = path.join(REPO_ROOT, 'standalone-skills', 'strict-qa-reviewer', 'SKILL.md');
+  assert.equal(fs.existsSync(standalonePath), true, 'Missing standalone-skills/strict-qa-reviewer/SKILL.md');
+  const standaloneSkill = fs.readFileSync(standalonePath, 'utf8');
+  assert.match(standaloneSkill, /^---\r?\nname:\s*strict-qa-reviewer/m);
+  for (const token of ['Variant Analysis', 'Red-First', 'Anti-Gaming', 'Diff Allowlist Check']) {
+    assert.equal(standaloneSkill.includes(token), true, `Missing '${token}' in strict-qa-reviewer/SKILL.md`);
+  }
 });

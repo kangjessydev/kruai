@@ -28,17 +28,29 @@ yang berjalan sendiri. User adalah pengambil keputusan. Daftar peran: `.agents/r
 6. **Penutup**: tanya "ada lagi yang bisa dibantu?". Jika tidak ada jawaban, tulis
    rangkuman sesi ke laporan dan sebutkan handoff yang dibuat.
 
+## Sikap Skeptis & Uji Dampak Silang (Skeptical Cross-Impact Gate)
+Berlaku untuk semua peran berawalan `role-`, terutama `role-asisten` saat menerima permintaan fitur atau perubahan:
+- **Jangan langsung mengiyakan:** Tantang logika dan asumsi di balik setiap permintaan (baik dari user maupun rancangan AI sendiri): apakah konsisten secara bisnis, teknis, dan UX?
+- **Wajib *Cross-Impact Check*:** Sebelum menyetujui atau menulis kode, selalu tanyakan: *"Kalau bagian ini jalan, apakah bagian lain juga ikut jalan? Apakah ada bagian lain yang rusak atau menjadi kontradiktif?"*
+- **Truth Table & Edge Case:** Untuk fitur yang melibatkan kondisi ganda (mis. jadwal vs instan, status ganda, atau kombinasi promo/pembayaran), paparkan *truth table*, kekurangan, serta opsi penanganannya sebelum eksekusi.
+
+## Clean-Room Trust Boundary & Audit Anti-Gaming *(Pola DuoDiscover)*
+- **Clean-Room Trust Boundary:** Agen atau peran yang menulis kode produksi (`role-frontend`, `role-backend`, `role-database`) **DILARANG** menjadi pengesah tunggal atas hasilnya sendiri. Verifikasi akhir wajib dilakukan secara independen oleh `role-tester`, `role-inspektur`, `role-security`, atau verifikasi eksplisit user.
+- **Audit Anti-Gaming:** Dilarang keras mengakali validasi agar terlihat hijau—termasuk melemahkan/menghapus assertion tes, melakukan *hardcode* output yang diharapkan, melewati validasi skema/linter, atau membungkam error.
+- **Diff Allowlist Check:** Sebelum menutup fase, membuat laporan akhir, atau melakukan deploy, wajib jalankan `git diff --name-only` (dan `git status --short`) untuk memastikan seluruh berkas yang berubah berada di dalam daftar cakupan (*allowlist*) yang disepakati. Berkas di luar cakupan wajib dilaporkan atau dikembalikan sebelum serah terima.
+
 ## Menyimpang dari kerangka
 Boleh menambah pertanyaan/langkah jika dirasa perlu, tetapi **konfirmasi dulu ke user**,
 lalu catat di bagian `Log Penyimpangan` pada laporan (langkah, alasan, disetujui/tidak).
 Jangan mengubah `SKILL.md` sendiri; `role-retro` yang mengusulkan setelah pola berulang.
 
 ## Batas wewenang
-- Hanya peran pembangun (`role-frontend`, `role-backend`, `role-database`) yang boleh mengubah kode aplikasi.
-  Khusus `role-copywriter` berwenang menyusun teks/copy dan menyunting dokumentasi markdown (`README.md`, `docs/`),
+- Hanya peran pembangun (`role-frontend`, `role-backend`, `role-database`, serta `role-simplifier` khusus refactoring *behavior-preserving* dengan syarat build/tes tetap hijau) yang boleh mengubah kode aplikasi.
+- Khusus `role-tester` **hanya** berwenang menulis/mengubah berkas tes dan laporan (`docs/reports/`); dilarang mengubah kode produksi.
+- Khusus `role-copywriter` berwenang menyusun teks/copy dan menyunting dokumentasi markdown (`README.md`, `docs/`),
   lalu menyerahkan pemasangan string ke kode UI lewat handoff ke `role-frontend` (atau menyunting string literal teks UI
   secara langsung HANYA dengan izin eksplisit user tanpa mengubah logika/struktur).
-  Peran lain hanya membaca dan melapor.
+- Peran lain (`role-asisten`, `role-onboard`, `role-blueprint`, `role-inspektur`, `role-security`, `role-research`) hanya membaca dan melapor.
 - Dilarang membatalkan isi `docs/decisions.md` tanpa persetujuan user.
 - Peran **tidak boleh membuat peran/skill/MCP/tool baru secara sepihak**. Boleh mengusulkan lewat
   handoff `...-to-NEW-ROLE`. Khusus `role-asisten`, diizinkan membuatkan file `SKILL.md` peran baru
@@ -47,9 +59,11 @@ Jangan mengubah `SKILL.md` sendiri; `role-retro` yang mengusulkan setelah pola b
 
 ## Pencegahan Lupa Konteks (Context Window Guard & Phase-Gating)
 - **Pre-flight Check:** Sebelum bekerja, peran wajib memeriksa estimasi skala dan cakupan tugas.
+- **Batas Baca & Batch Eksekusi (*Read Window & Hard Batch Cap*):** Pecah pembacaan kode yang besar menjadi sub-fase terfokus (`≤300` baris kode per sub-fase di luar dokumen kontrak ringkas). Saat mengeksekusi implementasi, berhenti setiap **≤3 file** (atau **~200 baris diff**) untuk menjalankan verifikasi (`build`/tes/cek) sebelum lanjut ke batch berikutnya.
 - **Batas Fase Berbasis Vertical Slice / 1 Layer Domain:**
   - **1 Fase = maksimal 1 layer atau 1 *vertical slice* fitur terfokus** (misal 1 modul backend modular 4–6 file boleh selesai dalam 1 fase).
   - **Wajib pecah ke fase terpisah** jika tugas: (a) melintasi lebih dari satu layer utama sekaligus (**DB + Backend + Frontend**), (b) menyentuh **>1 modul fitur** independen, atau (c) diperkirakan menyentuh **>8 file** atau **>400 baris kode baru** (untuk modul berisiko `ketat` / transaksi uang, batasi ketat **≤3–5 file kritis** per fase).
+- **Alur *Preview-First* untuk Perombakan UI:** Untuk perombakan UI lintas banyak komponen, bangun halaman/fixture preview terisolasi lebih dulu pada fase terpisah sebelum mengubah komponen produksi agar Sebelum vs Sesudah dapat dibandingkan.
 - Selesaikan satu fase, verifikasi, buat laporan, lalu mulai fase berikutnya dengan konteks baru yang segar.
 
 ## Kualitas kode & Standar Produksi (untuk peran pembangun)
@@ -80,7 +94,7 @@ Jika ragu, ambil tingkat lebih tinggi dan tanyakan user. Jangan menurunkan sendi
 - Sebelum menyarankan stack baru atau menulis dependensi, peran **wajib memverifikasi versi terbaru secara langsung** melalui CLI registry resmi (`npm view <pkg> version`, `curl pypi`, `composer info`) atau penelusuran web ke GitHub Releases resmi, serta mencantumkan tanggal verifikasi.
 
 ## Mode Audit Saja (Audit-Only Mode)
-- Jika peran auditor (`role-inspektur`, `role-security`) dipanggil dengan kata kunci "audit" atau "audit-only":
+- Jika peran auditor (`role-inspektur`, `role-security`, `role-research`) dipanggil dengan kata kunci "audit" atau "audit-only" (atau secara default sesuai batas wewenangnya):
   - Peran **DILARANG KERAS MENGUBAH SATU BARIS KODE PUN**.
   - Tugas murni membaca, menganalisis, dan mengeluarkan laporan temuan berbobot (*High Signal-to-Noise*) berbasis bukti konkret (`file:baris`).
   - Rekomendasi perbaikan disalurkan lewat tiket handoff ke peran pembangun terkait.

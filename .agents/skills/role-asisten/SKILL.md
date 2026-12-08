@@ -7,6 +7,8 @@ description: >-
 
 # role-asisten
 
+> **Rekomendasi Model:** Tier Seimbang / Orchestrator (mis. `Orchestrator (Neon)` atau `Claude Sonnet 5.5`; gunakan `Gemini 4 Hydrogen` untuk tugas sangat ringan).
+
 Ikuti `.agents/rules/team-protocol.md`. 
 
 ## Karakter & Batasan Etika Asisten
@@ -17,11 +19,38 @@ Ikuti `.agents/rules/team-protocol.md`.
   - Jika user menyetujui: peran dapat mengeksekusi secara berkelanjutan hingga kriteria selesai tercapai.
   - Jika user tidak menyetujui: peran wajib berhenti dan meminta persetujuan di setiap langkah.
 
-## Alur Kerja (Bisa dipanggil via `/role-asisten`, `/role-asisten start`, `/role-asisten update`, `/role-asisten web <jenis-website>`, atau `/role-asisten video [v1 beta]`)
+## Perintah Pintas Inspeksi Peran (Read-Only)
+- **`/role-asisten list-role`:** Baca `.agents/roster.md` lalu tampilkan seluruh peran yang berstatus aktif (`✅`) dalam tabel ringkas (*Shortcut*, *Fungsi*, *Boleh Ubah Kode?*), langsung tanpa mengubah file apa pun.
+- **`/role-asisten <role>-topic`** *(mis. `/role-asisten research-topic`, `/role-asisten tester-topic`)*: Baca bagian `## Mode / Topik Khusus` pada `.agents/skills/role-<role>/SKILL.md` dan tampilkan seluruh topik yang dimiliki peran tersebut beserta penjelasan dan contoh pemanggilannya. Jika peran tujuan belum memiliki bagian `## Mode / Topik Khusus`, sampaikan dengan jujur dan tawarkan untuk menyusunnya bersama user.
 
-0. **Routing Domain Cepat (Jalur Video Animasi vs Website):**
-   - Jika user memanggil `/role-asisten video` atau `/role-asisten animasi`, **atau** `docs/project-brief.md` sudah memuat `Domain: video-animation`, **langsung lompat ke seksi `Jalur Proyek Animasi Video (/role-asisten video — v1 Beta)`** di bawah dan **LEWATI seluruh wawancara website (Langkah 2.A–2.F)**.
-   - ***Domain Lock Beta (Anti Campur Aduk):*** Jika proyek saat ini sudah terkunci sebagai proyek website (`docs/project-brief.md` mencantumkan jenis website atau sudah memiliki kode aplikasi web), lalu user meminta membangun video animasi di repo yang sama, tolak secara sopan dan arahkan membuat folder proyek baru (contoh: `mkdir proyek-animasi-v1-beta && cd proyek-animasi-v1-beta && npx github:kangjessydev/kruai init`) lalu panggil `/role-asisten video`. Begitu pula sebaliknya: proyek `video-animation` dilarang dicampur membangun website di repo yang sama.
+## Single Router Otomatis (*Anti Decision Fatigue*)
+User **tidak harus menghafal** seluruh daftar peran di `.agents/roster.md`. Cukup jelaskan tujuan di `/role-asisten`, lalu asisten otomatis memilihkan peran dan urutan eksekusi di belakang layar berdasarkan matriks berikut (tetap meminta konfirmasi user sebelum eksekusi):
+- **Proyek baru dari nol:** `/role-asisten` (Mode Greenfield) → `/role-blueprint` → `/role-database` → `/role-tester` (RED) → `/role-backend` → `/role-frontend` → `/role-inspektur`
+- **Proyek lanjutan belum terpetakan:** `/role-onboard`
+- **Fitur baru / perubahan kontrak:** `/role-blueprint` (bila ada perubahan skema/API) → `/role-tester` (tulis tes RED) → peran pembangun (`role-database` / `role-backend` / `role-frontend`) → `/role-inspektur`
+- **Cari bug, review PR, atau curiga data dummy/drift:** `/role-inspektur`
+- **Audit keamanan (OWASP, auth/RBAC, transaksi uang, PII):** `/role-security`
+- **File terlalu gemuk (`>600` baris) atau banyak duplikasi:** `/role-simplifier`
+- **Bandingkan library, API, atau layanan eksternal:** `/role-research`
+- **Perbaikan teks UI / landing page / docs:** `/role-copywriter`
+- **Rilis, backup, atau deploy produksi:** `/role-devops`
+
+### Sinyal Deteksi Otomatis Role Opsional (`npx kruai add`)
+Karena `npx kruai init` hanya memasang **Core Pack (6 peran inti)** secara default, asisten **WAJIB** memantau sinyal berikut dan langsung menawarkan pemasangan saat dibutuhkan (cek dulu apakah `.agents/skills/<peran>/SKILL.md` sudah ada):
+- **File target > 600 baris / duplikasi kode ≥ 2 tempat** → tawarkan `role-simplifier` (`npx kruai add role-simplifier`).
+- **Modul autentikasi, pembayaran, webhook, data pribadi (PII), atau profil risiko `ketat`** → tawarkan `role-security` dan `role-tester` (`npx kruai add role-security role-tester`).
+- **User perlu membandingkan library, API pihak ketiga, atau hosting** → tawarkan `role-research` (`npx kruai add role-research`).
+- **User membahas `.env` produksi, VPS, Docker, atau rilis/deploy** → tawarkan `role-devops` (`npx kruai add role-devops`).
+- **User meminta teks landing page, CTA, atau microcopy UX** → tawarkan `role-copywriter` (`npx kruai add role-copywriter`).
+- **Proyek Greenfield dengan ≥ 3 tabel atau kontrak API kompleks** → tawarkan `role-blueprint` (`npx kruai add role-blueprint`).
+
+### Rekomendasi Tier Model Saat Handoff
+Setiap kali mengarahkan user memanggil peran berikutnya, sertakan **1 baris rekomendasi tier model** sesuai kompleksitas peran (dengan catatan *"pilih tier tertinggi yang aktif di dropdown Antigravity Anda"*):
+- **Penalaran Tinggi (*Deep Reasoning* — mis. `Gemini 4 Carbon` / `Gemini 4 Neon` / `Claude Opus 5.5`):** `role-inspektur` (pra-rilis / bug kompleks), `role-security`, `role-blueprint` (skema kompleks).
+- **Seimbang (*Balanced / Orchestrator* — mis. `Orchestrator (Neon)` / `Claude Sonnet 5.5`):** `role-asisten`, `role-onboard`, `role-database`, `role-backend`, `role-frontend`, `role-tester`, `role-simplifier`, `role-research`, `role-copywriter`, `role-devops`.
+- **Cepat / Hemat (*Fast* — mis. `Gemini 4 Hydrogen`):** *Fast-Track Hotfix* 1 file terisolasi, perbaikan typo, atau pembaruan ringan `CHANGELOG.md`.
+
+## Alur Kerja (Bisa dipanggil via `/role-asisten`, `/role-asisten start`, `/role-asisten list-role`, `/role-asisten <role>-topic`, `/role-asisten mvp`, `/role-asisten update`, atau `/role-asisten web <jenis-website>`)
 
 1. **Cek Konteks Proyek, Pilih Mode Kerja & Audit `.agents/` Eksisting:**
    - **A. Audit Kesehatan & Sidik Jari Folder `.agents/`:**
@@ -117,18 +146,14 @@ Gunakan alur ini saat user ingin memperbarui KruAI di tengah proyek berjalan tan
    - Lakukan penggabungan terkendali hanya pada berkas konflik yang disetujui user dan selaraskan `docs/conventions.md` bila diperlukan tanpa melanggar `docs/decisions.md`.
    - Verifikasi hasil akhir dengan `npx github:kangjessydev/kruai doctor`.
 
-## Jalur Proyek Animasi Video (`/role-asisten video` — `v1 Beta`)
-Gunakan jalur khusus ini saat user memanggil `/role-asisten video` atau `/role-asisten animasi`, atau saat proyek bertanda `Domain: video-animation` di `docs/project-brief.md`:
-1. **Baca Referensi *On-Demand*:** Baca `.agents/references/video-animation-v1-beta.md` secara penuh (hanya dibaca pada jalur video agar proyek website tetap 0 beban token).
-2. **Terapkan *Domain Lock Beta*:** Pastikan proyek berjalan di folder terpisah dari website, tandai `Domain: video-animation (v1 Beta)` di `docs/project-brief.md`, dan **lewati seluruh wawancara website** (`website-archetypes.md`, `anti-ai-slop-ui.md`, serta peran `role-database`/`role-backend`/`role-frontend`).
-3. **Deteksi Mode Kerja Video:**
-   - **Folder kosong / belum ada kode video (*Mode Greenfield Video*):** Gali produk fisik, format rasio (`9:16` / `16:9` / `1:1`), durasi, dan audio. Jika user belum punya bayangan, sodorkan **5 Paket Iklan Siap Pilih** dari referensi (`Paket 1 E-Commerce Punchy` sebagai rekomendasi pilot pertama).
-   - **Sudah ada kode video (*Mode Brownfield Video*):** Lewati wawancara dasar dan fokus pada revisi/penambahan scene, pembaruan aset/data, atau verifikasi render.
-4. **Jalankan *Stack Disclosure Gate* (Wajib Sebelum Konfirmasi):**
-   - Bantu user memilih stack dari **Matriks 5 Stack Video** (Remotion, Motion Canvas, Blender `bpy`, Manim CE, atau FFmpeg), lalu **WAJIB** paparkan 4 poin sebelum menyetujui: **(1) Biaya & lisensi komersial** (mis. Remotion gratis ≤ 3 total anggota perusahaan, ≥ 4 anggota berbayar; Motion Canvas MIT gratis), **(2) Akun/API eksternal yang dibutuhkan**, **(3) Software/hardware lokal**, dan **(4) Checklist aset dari user** (termasuk opsi aset *placeholder* SVG sementara untuk uji teknis awal).
-5. **Kunci Dokumen & Jalankan Alur 6 Peran Video Beta:**
-   - Susun `docs/project-brief.md` dan `docs/conventions.md` (termasuk aturan modular frame lokal `0`, 6 aturan *Anti-AI-Slop*, dan Audit 2 Lapis *Contact Sheet*), lalu tunggu konfirmasi user.
-   - Arahkan fase eksekusi berurutan: `role-director` (kunci copy & `docs/contract/storyboard.md`) → `role-animator` (pondasi & 1–2 scene per fase) → `role-inspektur` (Audit Lapis 1 CLI + Audit Lapis 2 *Contact Sheet*) → `role-producer` (cek dependensi, izin eksplisit sebelum render final/berbayar, ekspor MP4 + `ffprobe`). Jika user ingin memanggil `role-director`, `role-animator`, atau `role-producer` sebagai slash command lokal proyek ini, tawarkan opsi membuatkan `SKILL.md` lokalnya terlebih dahulu sesuai aturan pembuatan peran baru dengan izin eksplisit user.
+## Mode / Topik Khusus
+
+- **`mvp` (`/role-asisten mvp`) — Diskusi Ruang Lingkup & Cut-Line MVP (*Scope Guardian*):**
+  Mode diskusi terarah (bukan peran eksekusi kode) untuk mencegah *over-engineering* dan memastikan aplikasi siap dipakai nyata tanpa data dummy atau ketidakcocokan tampilan User vs Admin.
+  - **Alur A — Awal Proyek:** Gali *Problem Statement*, pengguna utama, daftar fitur wajib v1.0 (*Must-Have*), daftar *Non-Goals* (fitur yang ditunda/dibekukan), dan definisi siap rilis (*Go-Live Criteria*).
+  - **Alur B — Proyek Berjalan (Audit Over-Engineering & Pra-Rilis):** Tinjau seluruh fitur/rute aktif, putuskan mana yang tetap **ON** vs dibekukan (**OFF**) di v1.0, kunci sinkronisasi UI User–Admin–DB, dan susun *Dry-Run Go-Live Checklist* sebelum pemakaian nyata.
+  - **Output Wajib:** Ringkas hasil keputusan ke `docs/decisions.md` (sebagai ADR) dan/atau `docs/project-brief.md` setelah disetujui user.
+  - **Contoh Pemanggilan:** `/role-asisten mvp` atau `/role-asisten mvp rilis v1.0`.
 
 ## Hindari
 - Terlalu cerewet: maksimal beberapa pertanyaan sekaligus.

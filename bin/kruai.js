@@ -21,6 +21,24 @@ const META_FILENAME = '.kruai-meta.json';
 const EXCLUDED_AGENT_DIRS = new Set(['docs']);
 const EXCLUDED_AGENT_FILES = new Set([META_FILENAME]);
 const VALID_IDES = new Set(['antigravity', 'cursor', 'copilot', 'all']);
+const CORE_SKILLS = new Set([
+  'role-asisten',
+  'role-onboard',
+  'role-database',
+  'role-backend',
+  'role-frontend',
+  'role-inspektur',
+]);
+const OPTIONAL_SKILLS = new Set([
+  'role-blueprint',
+  'role-tester',
+  'role-security',
+  'role-simplifier',
+  'role-research',
+  'role-copywriter',
+  'role-devops',
+]);
+const STANDALONE_SKILLS = new Set(['strict-qa-reviewer']);
 
 // Terminal colors
 const colors = {
@@ -63,26 +81,31 @@ ${colors.bold}PENGGUNAAN:${colors.reset}
   $ ${colors.green}npx kruai${colors.reset} <perintah> [target] [opsi]
 
 ${colors.bold}PERINTAH:${colors.reset}
-  ${colors.green}init${colors.reset} [target]     Memasang tim peran KruAI (.agents/) ke dalam proyek Anda (Default: .)
+  ${colors.green}init${colors.reset} [target]     Memasang Core Pack (6 peran inti) KruAI (.agents/) ke proyek Anda (Default: .)
   ${colors.green}update${colors.reset} [target]   Memperbarui KruAI secara cerdas tanpa menimpa modifikasi lokal (Default: .)
-  ${colors.green}doctor${colors.reset}           Memeriksa kesehatan dan kelengkapan instalasi KruAI di proyek
-  ${colors.green}version${colors.reset}, -v      Menampilkan versi KruAI saat ini
-  ${colors.green}help${colors.reset}, -h         Menampilkan panduan ini
+  ${colors.green}add${colors.reset} <role...>     Memasang peran opsional atau standalone skill (mis. role-tester strict-qa-reviewer)
+  ${colors.green}remove${colors.reset} <role...>  Mencopot peran opsional dari proyek aktif agar daftar /role tetap ringkas
+  ${colors.green}list${colors.reset}              Menampilkan daftar peran Core, Opsional, dan Standalone beserta status terpasangnya
+  ${colors.green}lock-readonly${colors.reset}     Mengunci sesi ke mode Read-Only (.agents/.readonly-session) untuk hook guard
+  ${colors.green}unlock${colors.reset}            Membuka kunci mode Read-Only (.agents/.readonly-session)
+  ${colors.green}doctor${colors.reset}            Memeriksa kesehatan dan kelengkapan instalasi Core KruAI di proyek
+  ${colors.green}version${colors.reset}, -v       Menampilkan versi KruAI saat ini
+  ${colors.green}help${colors.reset}, -h          Menampilkan panduan ini
 
 ${colors.bold}OPSI:${colors.reset}
+  ${colors.cyan}--full${colors.reset}            Pasang seluruh 13 peran sekaligus saat init/update (selain Core 6)
   ${colors.cyan}--ide <mode>${colors.reset}      Target IDE bridge: antigravity (default), cursor, copilot, atau all
   ${colors.cyan}--with-hooks${colors.reset}      Pasang starter .agents/hooks.json (non-aktif default; aman untuk diedit)
   ${colors.cyan}--dry-run${colors.reset}         Pratinjau perubahan/konflik lokal tanpa menulis file apa pun ke disk
   ${colors.cyan}--force${colors.reset}           Paksa timpa file .agents/ yang berkonflik dengan versi starter terbaru
 
 ${colors.bold}CONTOH:${colors.reset}
-  $ ${colors.cyan}npx kruai init${colors.reset}                        # Pasang untuk Antigravity di folder aktif
-  $ ${colors.cyan}npx kruai init ./my-app --ide cursor${colors.reset}  # Pasang + AGENTS.md & .cursor/rules/
-  $ ${colors.cyan}npx kruai init --ide all --with-hooks${colors.reset} # Semua bridge IDE + starter hooks.json
+  $ ${colors.cyan}npx kruai init${colors.reset}                        # Pasang 6 peran inti untuk Antigravity di folder aktif
+  $ ${colors.cyan}npx kruai init --full --with-hooks${colors.reset}    # Pasang seluruh 13 peran + starter hooks.json
+  $ ${colors.cyan}npx kruai add role-tester role-security${colors.reset} # Tambah peran opsional sesuai kebutuhan
+  $ ${colors.cyan}npx kruai list${colors.reset}                        # Cek peran terpasang vs tersedia
   $ ${colors.cyan}npx kruai update --dry-run${colors.reset}            # Cek file baru, update, & konflik lokal dulu
-  $ ${colors.cyan}npx kruai update${colors.reset}                      # Perbarui aman (file konflik lokal dipertahankan)
-  $ ${colors.cyan}npx kruai update --force${colors.reset}              # Timpa paksa seluruh file .agents/ ke versi starter
-  $ ${colors.cyan}npx kruai doctor${colors.reset}                      # Cek kelengkapan KruAI di proyek
+  $ ${colors.cyan}npx kruai doctor${colors.reset}                      # Cek kelengkapan Core KruAI di proyek
 `);
 }
 
@@ -141,6 +164,7 @@ function parseArgs(rawArgs) {
     withHooks: false,
     dryRun: false,
     force: false,
+    full: false,
   };
   let quickAction = null;
 
@@ -165,6 +189,10 @@ function parseArgs(rawArgs) {
     }
     if (arg === '--force') {
       options.force = true;
+      continue;
+    }
+    if (arg === '--full') {
+      options.full = true;
       continue;
     }
     if (arg === '--ide' || arg.startsWith('--ide=')) {
@@ -207,8 +235,12 @@ function parseArgs(rawArgs) {
     return { command: 'init', target: '.', options };
   }
 
-  if (['init', 'update', 'doctor', 'check', 'version', 'help'].includes(first)) {
+  if (['init', 'update', 'doctor', 'check', 'list', 'lock-readonly', 'unlock', 'version', 'help'].includes(first)) {
     return { command: first, target: positionals[1] || '.', options };
+  }
+
+  if (['add', 'remove'].includes(first)) {
+    return { command: first, items: positionals.slice(1), target: '.', options };
   }
 
   if (first.startsWith('.') || first.startsWith('/')) {
@@ -242,7 +274,7 @@ function collectSourceFiles(srcDir, rootSrc = srcDir, results = []) {
 function syncAgentsDir(
   srcAgentsDir,
   destAgentsDir,
-  { mode = 'init', dryRun = false, force = false } = {}
+  { mode = 'init', dryRun = false, force = false, full = false } = {}
 ) {
   const stats = {
     copied: 0,
@@ -257,7 +289,23 @@ function syncAgentsDir(
   const meta = readMeta(destAgentsDir);
   const metaVersionBefore = meta?.version || null;
   const nextHashes = {};
-  const sourceFiles = collectSourceFiles(srcAgentsDir);
+  const allSourceFiles = collectSourceFiles(srcAgentsDir);
+  const sourceFiles = allSourceFiles.filter(({ relPath }) => {
+    if (!relPath.startsWith('skills/')) {
+      return true;
+    }
+    if (full) {
+      return true;
+    }
+    const skillName = relPath.split('/')[1];
+    if (CORE_SKILLS.has(skillName)) {
+      return true;
+    }
+    if (mode === 'update') {
+      return fs.existsSync(path.join(destAgentsDir, 'skills', skillName));
+    }
+    return false;
+  });
 
   if (!dryRun && !fs.existsSync(destAgentsDir)) {
     fs.mkdirSync(destAgentsDir, { recursive: true });
@@ -459,8 +507,16 @@ Proyek ini menggunakan sistem tim peran **KruAI** di direktori \`.agents/\`.
 1. **Protokol Tim:** Baca dan patuhi \`.agents/rules/team-protocol.md\`.
    - Di luar pemanggilan peran \`role-*\`, jawab langsung dan ringkas tanpa ritual birokrasi peran (tetap patuhi Keamanan Agent).
    - Saat peran \`role-*\` dipanggil, pilih mode kerja sesuai konteks (**Mode Greenfield**, **Mode Brownfield / Stabilisasi**, atau **Mode Fast-Track Hotfix**).
-2. **Daftar Peran & Skill:** Lihat \`.agents/roster.md\`. Panduan tiap peran berada di \`.agents/skills/<nama-peran>/SKILL.md\`.
+2. **Pintu Masuk Tunggal (*Single Router*):** Mulai dari \`/role-asisten\` — asisten akan otomatis memilihkan peran spesialis yang tepat dari \`.agents/roster.md\` dan \`.agents/skills/<nama-peran>/SKILL.md\`.
 3. **Sumber Kebenaran Proyek:** Periksa \`docs/project-brief.md\`, \`docs/conventions.md\`, \`docs/project-map.md\`, \`docs/glossary.md\`, \`docs/decisions.md\`, dan \`docs/contract/\` sebelum mengubah kode.
+
+## Mode Web App / Remote Agents (antigravity.google.com)
+Saat proyek ini dijalankan dari repositori GitHub di lingkungan cloud / Web App (tanpa terminal lokal, tanpa \`npx kruai\`, atau tanpa MCP/hooks lokal):
+1. **Mandiri dari Repo:** Seluruh aturan inti berada di \`AGENTS.md\`, \`.agents/rules/team-protocol.md\`, \`.agents/roster.md\`, dan \`.agents/skills/*/SKILL.md\` — ikuti langsung tanpa bergantung pada CLI lokal.
+2. **Fallback Tool Cloud:** Jika MCP lokal (mis. Context7) atau \`.agents/hooks.json\` tidak aktif di runner cloud, gunakan pembacaan file repo + pencarian web/dokumentasi resmi yang tersedia di runtime cloud.
+3. **Kunci Trust Boundary & Allowlist Secara Eksplisit:**
+   - Hormati *Clean-Room Trust Boundary* (pembuat kode tidak mengesahkan hasil sendiri) dan batas *Audit-Only* pada peran *read-only* (\`role-inspektur\`, \`role-security\`, \`role-research\`, \`role-asisten\`, \`role-blueprint\`).
+   - Sebelum mengakhiri sesi, jalankan \`git diff --name-only\` (atau periksa daftar file yang berubah) dan sertakan bukti *Diff Allowlist Check* di laporan akhir.
 `;
 
   const cursorRuleContent = `---
@@ -681,7 +737,7 @@ function printDryRunReport(actionLabel, metaVersionBefore, targetVersion, stats)
 
 function handleInit(
   targetPathArg = '.',
-  options = { ide: 'antigravity', withHooks: false, dryRun: false, force: false }
+  options = { ide: 'antigravity', withHooks: false, dryRun: false, force: false, full: false }
 ) {
   printBanner();
   const { targetDir, sourceAgentsDir, destAgentsDir } = validateSourceAndTarget(targetPathArg);
@@ -699,6 +755,7 @@ function handleInit(
       mode: 'init',
       dryRun: options.dryRun,
       force: options.force,
+      full: options.full,
     });
     if (!options.dryRun) {
       ensureStarterDocs(targetDir);
@@ -736,7 +793,7 @@ ${colors.magenta}Selamat berkarya tanpa AI-Slop & tanpa amnesia konteks! 🚀${c
 
 function handleUpdate(
   targetPathArg = '.',
-  options = { ide: 'antigravity', ideExplicit: false, withHooks: false, dryRun: false, force: false }
+  options = { ide: 'antigravity', ideExplicit: false, withHooks: false, dryRun: false, force: false, full: false }
 ) {
   printBanner();
   const { targetDir, sourceAgentsDir, destAgentsDir } = validateSourceAndTarget(targetPathArg);
@@ -755,6 +812,7 @@ function handleUpdate(
       mode: 'update',
       dryRun: options.dryRun,
       force: options.force,
+      full: options.full,
     });
     syncIdeBridges(targetDir, options.ide, stats, {
       refreshExistingManaged: !options.ideExplicit,
@@ -803,15 +861,12 @@ function handleDoctor() {
     { name: 'Panduan Orchestrator & Hooks (orchestrator-and-hooks-guide.md)', path: path.join(agentsDir, 'references', 'orchestrator-and-hooks-guide.md') },
     { name: 'Matriks Fitur (Feature Matrix)', path: path.join(agentsDir, 'references', 'feature-matrix.md') },
     { name: 'Kerangka Copywriting (copywriting-frameworks.md)', path: path.join(agentsDir, 'references', 'copywriting-frameworks.md') },
-    { name: 'Role: role-asisten', path: path.join(agentsDir, 'skills', 'role-asisten', 'SKILL.md') },
-    { name: 'Role: role-onboard', path: path.join(agentsDir, 'skills', 'role-onboard', 'SKILL.md') },
-    { name: 'Role: role-blueprint', path: path.join(agentsDir, 'skills', 'role-blueprint', 'SKILL.md') },
-    { name: 'Role: role-database', path: path.join(agentsDir, 'skills', 'role-database', 'SKILL.md') },
-    { name: 'Role: role-backend', path: path.join(agentsDir, 'skills', 'role-backend', 'SKILL.md') },
-    { name: 'Role: role-frontend', path: path.join(agentsDir, 'skills', 'role-frontend', 'SKILL.md') },
-    { name: 'Role: role-inspektur', path: path.join(agentsDir, 'skills', 'role-inspektur', 'SKILL.md') },
-    { name: 'Role: role-copywriter', path: path.join(agentsDir, 'skills', 'role-copywriter', 'SKILL.md') },
-    { name: 'Role: role-devops', path: path.join(agentsDir, 'skills', 'role-devops', 'SKILL.md') },
+    { name: 'Core Role: role-asisten', path: path.join(agentsDir, 'skills', 'role-asisten', 'SKILL.md') },
+    { name: 'Core Role: role-onboard', path: path.join(agentsDir, 'skills', 'role-onboard', 'SKILL.md') },
+    { name: 'Core Role: role-database', path: path.join(agentsDir, 'skills', 'role-database', 'SKILL.md') },
+    { name: 'Core Role: role-backend', path: path.join(agentsDir, 'skills', 'role-backend', 'SKILL.md') },
+    { name: 'Core Role: role-frontend', path: path.join(agentsDir, 'skills', 'role-frontend', 'SKILL.md') },
+    { name: 'Core Role: role-inspektur', path: path.join(agentsDir, 'skills', 'role-inspektur', 'SKILL.md') },
   ];
 
   let healthy = 0;
@@ -824,12 +879,160 @@ function handleDoctor() {
     }
   }
 
-  console.log(`\n${colors.bold}Hasil:${colors.reset} ${healthy}/${checks.length} komponen aktif.`);
+  const installedOptional = [...OPTIONAL_SKILLS].filter((name) =>
+    fs.existsSync(path.join(agentsDir, 'skills', name, 'SKILL.md'))
+  );
+  if (installedOptional.length > 0) {
+    console.log(`\n${colors.cyan}+ Opsional terpasang:${colors.reset} ${installedOptional.join(', ')}`);
+  }
+
+  console.log(`\n${colors.bold}Hasil:${colors.reset} ${healthy}/${checks.length} komponen inti aktif.`);
   if (healthy === checks.length) {
-    console.log(`${colors.green}${colors.bold}Semua sistem KruAI sehat dan siap tempur! 🚀${colors.reset}\n`);
+    console.log(`${colors.green}${colors.bold}Semua sistem inti KruAI sehat dan siap tempur! 🚀${colors.reset}\n`);
   } else {
-    console.log(`${colors.yellow}Beberapa komponen hilang. Jalankan ${colors.green}npx kruai init${colors.yellow} untuk memperbarui.${colors.reset}\n`);
+    console.log(`${colors.yellow}Beberapa komponen inti hilang. Jalankan ${colors.green}npx kruai init${colors.yellow} untuk memperbarui.${colors.reset}\n`);
     process.exit(1);
+  }
+}
+
+function handleList() {
+  printBanner();
+  const cwd = process.cwd();
+  const skillsDir = path.join(cwd, '.agents', 'skills');
+  const isInstalled = (name) => fs.existsSync(path.join(skillsDir, name, 'SKILL.md'));
+
+  console.log(`${colors.bold}Daftar Peran & Skill KruAI di:${colors.reset} ${colors.cyan}${cwd}${colors.reset}\n`);
+  console.log(`${colors.bold}Core Pack (6 peran inti — default saat init):${colors.reset}`);
+  for (const name of CORE_SKILLS) {
+    const badge = isInstalled(name) ? `${colors.green}✅ terpasang${colors.reset}` : `${colors.dim}⬜ belum terpasang${colors.reset}`;
+    console.log(`  - ${name.padEnd(20)} ${badge}`);
+  }
+
+  console.log(`\n${colors.bold}Opsional (pasang sesuai kebutuhan via 'npx kruai add <nama>'):${colors.reset}`);
+  for (const name of OPTIONAL_SKILLS) {
+    const badge = isInstalled(name) ? `${colors.green}✅ terpasang${colors.reset}` : `${colors.yellow}📦 tersedia via kruai add ${name}${colors.reset}`;
+    console.log(`  - ${name.padEnd(20)} ${badge}`);
+  }
+
+  console.log(`\n${colors.bold}Standalone Skill (Agensi.io):${colors.reset}`);
+  for (const name of STANDALONE_SKILLS) {
+    const badge = isInstalled(name) ? `${colors.green}✅ terpasang${colors.reset}` : `${colors.yellow}📦 tersedia via kruai add ${name}${colors.reset}`;
+    console.log(`  - ${name.padEnd(20)} ${badge}`);
+  }
+  console.log('');
+}
+
+function handleAdd(items = []) {
+  printBanner();
+  if (!items || items.length === 0) {
+    console.error(`${colors.red}❌ Error: Sebutkan minimal satu nama peran/skill. Contoh: npx kruai add role-tester${colors.reset}`);
+    process.exit(1);
+  }
+
+  const cwd = process.cwd();
+  const destAgentsDir = path.join(cwd, '.agents');
+  const allValid = new Set([...CORE_SKILLS, ...OPTIONAL_SKILLS, ...STANDALONE_SKILLS]);
+
+  for (const name of items) {
+    if (!allValid.has(name)) {
+      console.error(`${colors.red}❌ Error: Peran/skill '${name}' tidak dikenali. Jalankan 'npx kruai list' untuk melihat daftar.${colors.reset}`);
+      process.exit(1);
+    }
+  }
+
+  const needsKruaiInit = items.some((name) => !STANDALONE_SKILLS.has(name));
+  if (needsKruaiInit && !fs.existsSync(destAgentsDir)) {
+    console.error(`${colors.red}❌ Error: Folder .agents/ belum ditemukan. Jalankan 'npx kruai init' terlebih dahulu.${colors.reset}`);
+    process.exit(1);
+  }
+
+  const meta = readMeta(destAgentsDir);
+  const nextHashes = meta?.files ? { ...meta.files } : {};
+
+  for (const name of items) {
+    const srcSkillDir = STANDALONE_SKILLS.has(name)
+      ? path.join(PACKAGE_ROOT, 'standalone-skills', name)
+      : path.join(PACKAGE_ROOT, '.agents', 'skills', name);
+    const srcSkillFile = path.join(srcSkillDir, 'SKILL.md');
+    const destSkillDir = path.join(destAgentsDir, 'skills', name);
+    const destSkillFile = path.join(destSkillDir, 'SKILL.md');
+
+    if (!fs.existsSync(srcSkillFile)) {
+      console.error(`${colors.red}❌ Error: Sumber skill '${name}' tidak ditemukan di paket KruAI.${colors.reset}`);
+      process.exit(1);
+    }
+
+    fs.mkdirSync(destSkillDir, { recursive: true });
+    fs.copyFileSync(srcSkillFile, destSkillFile);
+    if (!STANDALONE_SKILLS.has(name)) {
+      nextHashes[`skills/${name}/SKILL.md`] = sha256File(destSkillFile);
+    }
+    console.log(`${colors.green}✅ Berhasil memasang ${name}${colors.reset} → .agents/skills/${name}/SKILL.md`);
+  }
+
+  if (meta) {
+    writeMeta(destAgentsDir, meta.version || getPackageVersion(), nextHashes);
+  }
+}
+
+function handleRemove(items = [], options = { force: false }) {
+  printBanner();
+  if (!items || items.length === 0) {
+    console.error(`${colors.red}❌ Error: Sebutkan nama peran/skill yang ingin dicopot. Contoh: npx kruai remove role-tester${colors.reset}`);
+    process.exit(1);
+  }
+
+  const cwd = process.cwd();
+  const destAgentsDir = path.join(cwd, '.agents');
+  const skillsDir = path.join(destAgentsDir, 'skills');
+  if (!fs.existsSync(skillsDir)) {
+    console.error(`${colors.red}❌ Error: Folder .agents/skills/ belum ditemukan.${colors.reset}`);
+    process.exit(1);
+  }
+
+  const meta = readMeta(destAgentsDir);
+  const nextHashes = meta?.files ? { ...meta.files } : {};
+
+  for (const name of items) {
+    if (name === 'role-asisten' && !options.force) {
+      console.error(`${colors.red}❌ Error: 'role-asisten' adalah Single Router utama. Gunakan --force jika benar-benar ingin mencopotnya.${colors.reset}`);
+      process.exit(1);
+    }
+
+    const targetSkillDir = path.join(skillsDir, name);
+    if (!fs.existsSync(targetSkillDir)) {
+      console.log(`${colors.yellow}⚠️  '${name}' tidak terpasang, dilewati.${colors.reset}`);
+      continue;
+    }
+
+    fs.rmSync(targetSkillDir, { recursive: true, force: true });
+    delete nextHashes[`skills/${name}/SKILL.md`];
+    console.log(`${colors.green}🗑️  Berhasil mencopot ${name}${colors.reset} dari .agents/skills/`);
+  }
+
+  if (meta) {
+    writeMeta(destAgentsDir, meta.version || getPackageVersion(), nextHashes);
+  }
+}
+
+function handleLockReadonly() {
+  const agentsDir = path.join(process.cwd(), '.agents');
+  if (!fs.existsSync(agentsDir)) {
+    console.error(`${colors.red}❌ Error: Folder .agents/ tidak ditemukan. Jalankan 'npx kruai init' terlebih dahulu.${colors.reset}`);
+    process.exit(1);
+  }
+  const lockPath = path.join(agentsDir, '.readonly-session');
+  fs.writeFileSync(lockPath, `lockedAt=${new Date().toISOString()}\n`, 'utf8');
+  console.log(`${colors.green}🔒 Mode Read-Only dikunci:${colors.reset} .agents/.readonly-session dibuat.`);
+}
+
+function handleUnlock() {
+  const lockPath = path.join(process.cwd(), '.agents', '.readonly-session');
+  if (fs.existsSync(lockPath)) {
+    fs.rmSync(lockPath, { force: true });
+    console.log(`${colors.green}🔓 Mode Read-Only dibuka:${colors.reset} .agents/.readonly-session dihapus.`);
+  } else {
+    console.log(`${colors.dim}Mode Read-Only tidak sedang terkunci.${colors.reset}`);
   }
 }
 
@@ -848,6 +1051,21 @@ switch (parsed.command) {
     break;
   case 'update':
     handleUpdate(parsed.target, parsed.options);
+    break;
+  case 'add':
+    handleAdd(parsed.items);
+    break;
+  case 'remove':
+    handleRemove(parsed.items, parsed.options);
+    break;
+  case 'list':
+    handleList();
+    break;
+  case 'lock-readonly':
+    handleLockReadonly();
+    break;
+  case 'unlock':
+    handleUnlock();
     break;
   case 'doctor':
   case 'check':
