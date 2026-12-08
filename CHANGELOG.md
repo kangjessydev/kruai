@@ -11,7 +11,12 @@ Format penulisan mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1
 
 ## [Unreleased]
 
+---
+
+## [0.3.0] - 2026-12-08
+
 ### Ditambahkan (Added)
+- **Lisensi MIT Resmi (`LICENSE`):** Menambahkan berkas `LICENSE` di root repositori agar kompatibel dengan standar rilis GitHub dan ekosistem open-source.
 - **Dokumentasi Bilingual Profesional:**
   - `README.md` (Bahasa Inggris — utama) & `README.id.md` (Bahasa Indonesia): Dokumentasi baru bebas klise AI yang menyoroti Core-6 Pack, `kruai add/remove/list/lock-readonly`, Hard Hooks, sinergi `/swarm` & `/teamwork`, Mode Web App (`AGENTS.md`), serta standalone skill `strict-qa-reviewer`.
 - **Backport Skill Spesialis & Prinsip UI/UX Universal (dari evaluasi `sangray-app`):**
