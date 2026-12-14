@@ -11,6 +11,41 @@ Format penulisan mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
+### Ditambahkan (Added)
+- **Arsitektur *Project Overlay* & Safe Update (`A1`):**
+  - Menambahkan direktori `.agents/project-overlays/` (`README.md` starter) yang **tidak pernah ditimpa** oleh `npx kruai update` maupun `--force`, serta otomatis dirujuk oleh `team-protocol.md` dan `SKILL.md`.
+  - Auto-backup otomatis ke `.agents/.backup/<timestamp>/` setiap kali `--force` atau `init` menimpa berkas starter yang dimodifikasi lokal.
+  - Panduan `.gitignore` eksplisit pada output `npx kruai init` (commit `.agents/`, ignore hanya file runtime sementara).
+- **Engine Hook Terpusat `.agents/scripts/kruai-hook.mjs` (`A2`):**
+  - Mengganti seluruh one-liner `node -e` di `.agents/templates/hooks.json` dengan skrip mandiri teruji yang mendukung payload **Antigravity, Claude Code, dan Cursor** serta memperbaiki **7 celah keamanan/logika**:
+    1. Resolusi `repoRoot` dari `payload.cwd` (menutup bug silent failure saat Antigravity menjalankan hook dengan `cwd = .agents/`).
+    2. `kruai-diff-allowlist-check` kini memeriksa gabungan **unstaged + staged (`--cached`) + untracked**.
+    3. `kruai-hard-batch-cap` menghitung berkas untracked/staged dan mendukung reset bersih via perintah baru `npx kruai verify-mark` (`.agents/.batch-anchor`).
+    4. `kruai-readonly-trust-boundary` kini juga melindungi `run_command`/`Bash` dari shell bypass (`rm`, `sed -i`, `tee`, `>`) dan *anti-self-tampering* gembok.
+    5. `kruai-destructive-command-guard` diperluas mencakup `git push -f/--force-with-lease`, `git reset --hard`, `git clean -fd`, `DROP DATABASE/SCHEMA/VIEW`, `DELETE FROM` tanpa `WHERE`, dan `rm -fr`/`-rf` pada `/`, `.`, `~`, `*`.
+    6. **Fail-closed (`force_ask`)** pada blok `catch` untuk hook keamanan kritis (tidak lagi *fail-open* ke `allow`).
+    7. 2 guard keamanan inti (`kruai-destructive-command-guard` & `kruai-readonly-trust-boundary`) kini `"enabled": true` secara default saat dipasang lewat `--with-hooks`.
+- **Audit Anti-Drift `kruai doctor` v2 (`A4`) & Rotasi Dokumen `kruai archive <tag>` (`A6`):**
+  - `npx kruai doctor` kini memindai status hooks aktif, jumlah *Project Overlays*, sinkronisasi roster vs folder skill, *zombie open handoff*, dan pembengkakan jumlah laporan `docs/reports/`.
+  - `npx kruai archive <tag>` (`--dry-run` didukung) memindahkan laporan & handoff selesai ke `docs/archive/<tag>/` sambil mempertahankan tiket `Status: open`.
+- **Anti *Role Collapse* (`A3`) & `role-devops` Dual-Mode (`A5`):**
+  - `.agents/skills/role-asisten/SKILL.md` dan `.agents/rules/team-protocol.md` kini mewajibkan delegasi subagent/swarm pasca persetujuan rencana (atau *Protocol Waiver* eksplisit pada single-chat), menyelaraskan seluruh perintah ke `npx kruai`, dan memangkas repetisi untuk menekan *instruction dilution*.
+  - `.agents/skills/role-devops/SKILL.md` kini memiliki **Mode A (VPS/SSH)** dan **Mode B (Serverless/PaaS Free-Tier)** + kewajiban *Local Release Gate* pada **fresh empty DB**.
+- **Paket Opsional `role-uiux` & Standar Mobile Web/PWA (`A7`):**
+  - Menambahkan `.agents/skills/role-uiux/SKILL.md` (`npx kruai add role-uiux`) untuk arsitektur UX, audit heuristik `P0`–`P3`, *One Primary Rule*, *BottomSheet* 3-zona + Back `popstate`, serta metadata/manifest PWA server-side untuk Android & iOS Safari (juga ditambahkan ke Seksi 8 `.agents/references/anti-ai-slop-ui.md`).
+- **Aktivasi `/role-retro` Berbasis 4 Sinyal Nyata (`A8`):**
+  - Mengaktifkan `.agents/skills/role-retro/SKILL.md` (`📝` → `✅`, `npx kruai add role-retro`) yang memindai 4 bukti objektif: temuan berulang `role-inspektur`, *stale tests* `role-tester`/`role-devops`, file *hotspot* `CHANGELOG.md`, dan drift `.kruai-meta.json` / `.agents/`.
+- **Standardisasi Topik & Penghapusan Hardcode Nama Model (`A9`):**
+  - Seluruh peran inti (`frontend`, `backend`, `database`, `inspektur`, `devops`, `asisten`, `uiux`, `retro`) kini memiliki `## Mode / Topik Khusus` standar yang dapat diperluas lewat `.agents/project-overlays/<role>.md`.
+  - Seluruh nama model spesifik dihapus dari 15 `SKILL.md` (diganti **Tier Kapabilitas**: *Deep Reasoning / Balanced / Fast*) dan dipusatkan di `.agents/references/orchestrator-and-hooks-guide.md`.
+
+### Dihapus & Alasan (Removed)
+- **Inline One-Liner `node -e` pada `.agents/templates/hooks.json`:** Dihapus dan digantikan skrip terpusat `.agents/scripts/kruai-hook.mjs` karena one-liner JSON sulit diuji, rentan *escape error*, dan menyebabkan 7 bug keamanan/logika pada evaluasi lapangan `sangray-app` (#1).
+- **Perintah `npx github:kangjessydev/kruai` di `role-asisten/SKILL.md`:** Diseragamkan ke `npx kruai` agar konsisten dengan seluruh dokumentasi CLI.
+- **Hardcode nama model spesifik di berkas `SKILL.md`:** Dihapus agar tidak cepat usang lintas vendor/versi IDE; pemetaan contoh model dipusatkan di `.agents/references/orchestrator-and-hooks-guide.md`.
+
 ---
 
 ## [0.3.0] - 2026-12-08

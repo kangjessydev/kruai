@@ -102,11 +102,11 @@ test('init creates Core-6 .agents without internal docs/, 4-col glossary, and do
     assert.equal(brokenDoctor.status, 1);
     assert.match(brokenDoctor.stdout, /13\/14 komponen inti aktif/);
 
-    // init --full installs all 13 roles
+    // init --full installs all 15 roles
     const fullInitRes = runCli(['init', tmpDir, '--full']);
     assert.equal(fullInitRes.status, 0, fullInitRes.stderr);
     const installedSkills = fs.readdirSync(path.join(tmpDir, '.agents', 'skills'));
-    assert.equal(installedSkills.length, 13);
+    assert.equal(installedSkills.length, 15);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -181,7 +181,7 @@ test('Multi-IDE --ide all generates managed bridges and preserves custom unmanag
   }
 });
 
-test('--with-hooks installs disabled starter hooks.json and never overwrites user hooks.json', () => {
+test('--with-hooks installs starter hooks.json (2 core safety guards enabled) and never overwrites user hooks.json', () => {
   const tmpDir = makeTempDir();
   try {
     const initRes = runCli(['init', tmpDir, '--with-hooks']);
@@ -191,14 +191,14 @@ test('--with-hooks installs disabled starter hooks.json and never overwrites use
     assert.equal(fs.existsSync(hooksPath), true);
 
     const hooksJson = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
-    const hookEntries = Object.values(hooksJson);
-    assert.equal(hookEntries.length >= 2, true);
-    for (const hookCfg of hookEntries) {
-      assert.equal(hookCfg.enabled, false);
-    }
+    assert.equal(hooksJson['kruai-destructive-command-guard'].enabled, true);
+    assert.equal(hooksJson['kruai-readonly-trust-boundary'].enabled, true);
+    assert.equal(hooksJson['kruai-hard-batch-cap'].enabled, false);
+    assert.equal(hooksJson['kruai-diff-allowlist-check'].enabled, false);
+    assert.equal(hooksJson['kruai-post-edit-lint'].enabled, false);
 
     // User modifies hooks.json; re-init / update with --with-hooks must preserve it
-    hooksJson['kruai-destructive-command-guard'].enabled = true;
+    hooksJson['kruai-hard-batch-cap'].enabled = true;
     fs.writeFileSync(hooksPath, JSON.stringify(hooksJson, null, 2), 'utf8');
 
     const updateRes = runCli(['update', tmpDir, '--with-hooks']);
@@ -206,7 +206,7 @@ test('--with-hooks installs disabled starter hooks.json and never overwrites use
     assert.match(updateRes.stdout, /\.agents\/hooks\.json eksisting dipertahankan/);
 
     const afterHooks = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
-    assert.equal(afterHooks['kruai-destructive-command-guard'].enabled, true);
+    assert.equal(afterHooks['kruai-hard-batch-cap'].enabled, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -220,7 +220,7 @@ test('All skills have valid YAML frontmatter matching folder names', () => {
     .map((d) => d.name)
     .sort();
 
-  assert.equal(skillDirs.length, 13);
+  assert.equal(skillDirs.length, 15);
 
   for (const dirName of skillDirs) {
     const skillPath = path.join(skillsRoot, dirName, 'SKILL.md');
@@ -262,79 +262,171 @@ test('roster.md has 0 broken relative links and matches active skill folders', (
   assert.deepEqual([...activeInRoster].sort(), [...skillFolders].sort());
 });
 
-test('templates/hooks.json is valid JSON, disabled by default, and guard script works', () => {
+test('templates/hooks.json & kruai-hook.mjs close all 7 security/logic bugs (cwd, staged allowlist, shell guard, regex, fail-closed, multi-IDE)', () => {
   const hooksTemplatePath = path.join(REPO_ROOT, '.agents', 'templates', 'hooks.json');
   const parsed = JSON.parse(fs.readFileSync(hooksTemplatePath, 'utf8'));
+  const agentsCwd = path.join(REPO_ROOT, '.agents'); // Real Antigravity hook process cwd
 
-  for (const [name, cfg] of Object.entries(parsed)) {
-    assert.equal(cfg.enabled, false, `Hook ${name} should be disabled by default`);
-  }
+  assert.equal(parsed['kruai-destructive-command-guard'].enabled, true);
+  assert.equal(parsed['kruai-readonly-trust-boundary'].enabled, true);
+  assert.equal(parsed['kruai-hard-batch-cap'].enabled, false);
+  assert.equal(parsed['kruai-diff-allowlist-check'].enabled, false);
+  assert.equal(parsed['kruai-post-edit-lint'].enabled, false);
 
+  const runHook = (cmd, payload, opts = {}) =>
+    JSON.parse(
+      execFileSync(cmd, {
+        shell: true,
+        cwd: opts.cwd || agentsCwd,
+        env: opts.env || process.env,
+        input: typeof payload === 'string' ? payload : JSON.stringify(payload),
+        encoding: 'utf8',
+      })
+    );
+
+  // 1. Expanded destructive command guard + fail-closed on malformed JSON + Claude Code schema
   const guardCmd = parsed['kruai-destructive-command-guard'].PreToolUse[0].hooks[0].command;
-  const unsafeOut = execFileSync(guardCmd, {
-    shell: true,
-    input: JSON.stringify({ toolCall: { args: { CommandLine: 'git push --force origin main' } } }),
-    encoding: 'utf8',
+  for (const riskyCmd of [
+    'git push --force origin main',
+    'git push origin main -f',
+    'git push --force-with-lease origin main',
+    'git reset --hard HEAD~1',
+    'git clean -fd',
+    'psql -c "DROP DATABASE prod;"',
+    'psql -c "DELETE FROM users;"',
+    'rm -fr .',
+  ]) {
+    const res = runHook(guardCmd, { toolCall: { args: { CommandLine: riskyCmd } } });
+    assert.equal(res.decision, 'force_ask', `Expected force_ask for: ${riskyCmd}`);
+  }
+  assert.equal(
+    runHook(guardCmd, { toolCall: { args: { CommandLine: 'npm test' } } }).decision,
+    'allow'
+  );
+  // Fail-closed on invalid JSON
+  assert.equal(runHook(guardCmd, '{not-valid-json').decision, 'force_ask');
+  // Claude Code payload normalization
+  const claudeGuard = runHook(guardCmd, {
+    hook_event_name: 'PreToolUse',
+    tool_name: 'Bash',
+    tool_input: { command: 'git reset --hard' },
   });
-  assert.equal(JSON.parse(unsafeOut).decision, 'force_ask');
+  assert.equal(claudeGuard.hookSpecificOutput.permissionDecision, 'ask');
 
-  const safeOut = execFileSync(guardCmd, {
-    shell: true,
-    input: JSON.stringify({ toolCall: { args: { CommandLine: 'npm test' } } }),
-    encoding: 'utf8',
-  });
-  assert.equal(JSON.parse(safeOut).decision, 'allow');
-
-  // Test kruai-readonly-trust-boundary
+  // 2. Readonly boundary: file edit + shell bypass + anti-self-tampering + real .agents/ cwd resolution
   const roCmd = parsed['kruai-readonly-trust-boundary'].PreToolUse[0].hooks[0].command;
-  const roDeny = execFileSync(roCmd, {
-    shell: true,
-    env: { ...process.env, KRUAI_READONLY_ROLE: '1' },
-    input: JSON.stringify({ toolCall: { args: { Path: 'src/app.ts' } } }),
-    encoding: 'utf8',
-  });
-  assert.equal(JSON.parse(roDeny).decision, 'deny');
+  assert.equal(
+    runHook(
+      roCmd,
+      { toolCall: { args: { Path: 'src/app.ts' } } },
+      { env: { ...process.env, KRUAI_READONLY_ROLE: '1' } }
+    ).decision,
+    'deny'
+  );
+  assert.equal(
+    runHook(
+      roCmd,
+      { toolCall: { args: { Path: 'docs/reports/2026-12-08-audit.md' } } },
+      { env: { ...process.env, KRUAI_READONLY_ROLE: '1' } }
+    ).decision,
+    'allow'
+  );
+  assert.equal(
+    runHook(roCmd, { toolCall: { args: { Path: '.agents/hooks.json' } } }).decision,
+    'deny'
+  );
+  assert.equal(
+    runHook(roCmd, { toolCall: { args: { Path: '.agents/.readonly-session' } } }).decision,
+    'deny'
+  );
+  // Shell self-tampering bypass blocked even when readonly env unset
+  assert.equal(
+    runHook(roCmd, { toolCall: { args: { CommandLine: 'rm -f .agents/.readonly-session' } } })
+      .decision,
+    'deny'
+  );
+  // Shell mutating command gated when readonly active
+  assert.equal(
+    runHook(
+      roCmd,
+      { toolCall: { args: { CommandLine: 'sed -i "s/a/b/g" src/app.ts' } } },
+      { env: { ...process.env, KRUAI_READONLY_ROLE: '1' } }
+    ).decision,
+    'force_ask'
+  );
+  // Benign read-only shell allowed
+  assert.equal(
+    runHook(
+      roCmd,
+      { toolCall: { args: { CommandLine: 'git status' } } },
+      { env: { ...process.env, KRUAI_READONLY_ROLE: '1' } }
+    ).decision,
+    'allow'
+  );
 
-  const roAllowReport = execFileSync(roCmd, {
-    shell: true,
-    env: { ...process.env, KRUAI_READONLY_ROLE: '1' },
-    input: JSON.stringify({ toolCall: { args: { Path: 'docs/reports/2026-12-08-audit.md' } } }),
-    encoding: 'utf8',
-  });
-  assert.equal(JSON.parse(roAllowReport).decision, 'allow');
+  // 3. Real git repo test for cwd resolution, staged+untracked diff-allowlist, and batch-anchor reset
+  const gitTmp = makeTempDir('kruai-hook-git-');
+  try {
+    assert.equal(runCli(['init', gitTmp, '--with-hooks']).status, 0);
+    execFileSync('git', ['init'], { cwd: gitTmp });
+    execFileSync('git', ['config', 'user.email', 'test@kruai.dev'], { cwd: gitTmp });
+    execFileSync('git', ['config', 'user.name', 'KruAI Test'], { cwd: gitTmp });
+    fs.writeFileSync(path.join(gitTmp, 'README.md'), '# tmp\n', 'utf8');
+    execFileSync('git', ['add', 'README.md'], { cwd: gitTmp });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: gitTmp });
 
-  // Anti-Self-Tampering: deny editing .agents/hooks.json or .agents/.readonly-session even when KRUAI_READONLY_ROLE is unset
-  const roTamperHooks = execFileSync(roCmd, {
-    shell: true,
-    input: JSON.stringify({ toolCall: { args: { Path: '.agents/hooks.json' } } }),
-    encoding: 'utf8',
-  });
-  assert.equal(JSON.parse(roTamperHooks).decision, 'deny');
+    const tmpAgentsCwd = path.join(gitTmp, '.agents');
 
-  const roTamperLock = execFileSync(roCmd, {
-    shell: true,
-    input: JSON.stringify({ toolCall: { args: { Path: '.agents/.readonly-session' } } }),
-    encoding: 'utf8',
-  });
-  assert.equal(JSON.parse(roTamperLock).decision, 'deny');
+    // Bug #7: .readonly-session detected correctly when process cwd is .agents/ and payload.cwd is repo root
+    assert.equal(runCli(['lock-readonly'], gitTmp).status, 0);
+    assert.equal(
+      runHook(roCmd, { cwd: gitTmp, toolCall: { args: { Path: 'src/index.ts' } } }, { cwd: tmpAgentsCwd })
+        .decision,
+      'deny'
+    );
+    assert.equal(runCli(['unlock'], gitTmp).status, 0);
 
-  // Test kruai-hard-batch-cap
-  const batchCmd = parsed['kruai-hard-batch-cap'].PreToolUse[0].hooks[0].command;
-  const batchAllowDoc = execFileSync(batchCmd, {
-    shell: true,
-    input: JSON.stringify({ toolCall: { args: { Path: 'docs/reports/notes.md' } } }),
-    encoding: 'utf8',
-  });
-  assert.equal(JSON.parse(batchAllowDoc).decision, 'allow');
+    // Bug #1: diff-allowlist catches staged (git add) and untracked files on git commit
+    const diffCmd = parsed['kruai-diff-allowlist-check'].PreToolUse[0].hooks[0].command;
+    fs.writeFileSync(path.join(gitTmp, '.agents', '.diff-allowlist'), 'src/allowed.ts\n', 'utf8');
+    fs.mkdirSync(path.join(gitTmp, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(gitTmp, 'src', 'allowed.ts'), 'export const a = 1;\n', 'utf8');
+    fs.writeFileSync(path.join(gitTmp, 'src', 'sneaky.ts'), 'export const b = 2;\n', 'utf8');
+    execFileSync('git', ['add', 'src/allowed.ts', 'src/sneaky.ts'], { cwd: gitTmp });
 
-  // Test kruai-diff-allowlist-check
-  const diffCmd = parsed['kruai-diff-allowlist-check'].PreToolUse[0].hooks[0].command;
-  const diffAllow = execFileSync(diffCmd, {
-    shell: true,
-    input: JSON.stringify({ toolCall: { args: { CommandLine: 'git status' } } }),
-    encoding: 'utf8',
-  });
-  assert.equal(JSON.parse(diffAllow).decision, 'allow');
+    const stagedBlocked = runHook(
+      diffCmd,
+      { cwd: gitTmp, toolCall: { args: { CommandLine: 'git commit -m "test"' } } },
+      { cwd: tmpAgentsCwd }
+    );
+    assert.equal(stagedBlocked.decision, 'force_ask');
+    assert.match(stagedBlocked.reason, /src\/sneaky\.ts/);
+
+    // Bug #2: hard-batch-cap counts untracked/staged files and resets cleanly after verify-mark
+    const batchCmd = parsed['kruai-hard-batch-cap'].PreToolUse[0].hooks[0].command;
+    fs.writeFileSync(path.join(gitTmp, 'src', 'third.ts'), 'export const c = 3;\n', 'utf8');
+    const batchBlocked = runHook(
+      batchCmd,
+      { cwd: gitTmp, toolCall: { args: { Path: 'src/fourth.ts' } } },
+      { cwd: tmpAgentsCwd }
+    );
+    assert.equal(batchBlocked.decision, 'force_ask');
+
+    // Run verify-mark to reset batch anchor (backdate files slightly to avoid same-ms clock tie)
+    const past = new Date(Date.now() - 2000);
+    for (const f of ['allowed.ts', 'sneaky.ts', 'third.ts']) {
+      fs.utimesSync(path.join(gitTmp, 'src', f), past, past);
+    }
+    assert.equal(runCli(['verify-mark'], gitTmp).status, 0);
+    const batchAfterVerify = runHook(
+      batchCmd,
+      { cwd: gitTmp, toolCall: { args: { Path: 'src/fourth.ts' } } },
+      { cwd: tmpAgentsCwd }
+    );
+    assert.equal(batchAfterVerify.decision, 'allow');
+  } finally {
+    fs.rmSync(gitTmp, { recursive: true, force: true });
+  }
 });
 
 test('Anti-regression checks across .agents/ and README.md', () => {
@@ -558,5 +650,128 @@ test('Single Router, Web App Remote Mode (AGENTS.md), and Standalone Strict QA S
   assert.match(standaloneSkill, /^---\r?\nname:\s*strict-qa-reviewer/m);
   for (const token of ['Variant Analysis', 'Red-First', 'Anti-Gaming', 'Diff Allowlist Check']) {
     assert.equal(standaloneSkill.includes(token), true, `Missing '${token}' in strict-qa-reviewer/SKILL.md`);
+  }
+});
+
+test('v0.4.0: Project Overlays survive --force, auto-backup created, archive & doctor v2 work, skills updated', () => {
+  const tmpDir = makeTempDir('kruai-v040-');
+  try {
+    assert.equal(runCli(['init', tmpDir]).status, 0);
+
+    // 1. Project Overlays created and NEVER overwritten even on update --force
+    const overlayReadme = path.join(tmpDir, '.agents', 'project-overlays', 'README.md');
+    assert.equal(fs.existsSync(overlayReadme), true);
+    const customOverlayPath = path.join(tmpDir, '.agents', 'project-overlays', 'role-frontend.md');
+    const customOverlayText = '# Custom Frontend Overlay\n- Always use Tailwind v4 tokens.\n';
+    fs.writeFileSync(customOverlayPath, customOverlayText, 'utf8');
+
+    // Modify a starter file and run update --force → must auto-backup before overwriting
+    const feSkillPath = path.join(tmpDir, '.agents', 'skills', 'role-frontend', 'SKILL.md');
+    fs.writeFileSync(feSkillPath, '# Locally modified frontend skill\n', 'utf8');
+
+    const forceRes = runCli(['update', tmpDir, '--force']);
+    assert.equal(forceRes.status, 0, forceRes.stderr);
+    assert.equal(fs.readFileSync(customOverlayPath, 'utf8'), customOverlayText);
+    const backupDir = path.join(tmpDir, '.agents', '.backup');
+    assert.equal(fs.existsSync(backupDir), true);
+    assert.equal(fs.readdirSync(backupDir).length >= 1, true);
+
+    // 2. Archive moves closed handoffs & reports, preserves Status: open
+    fs.writeFileSync(
+      path.join(tmpDir, 'docs', 'reports', '2026-12-10-backend-phase1.md'),
+      '# Report\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'docs', 'handoff', '2026-12-10-asisten-to-backend-done.md'),
+      'Status: done\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'docs', 'handoff', '2026-12-14-asisten-to-frontend-open.md'),
+      'Status: open\n',
+      'utf8'
+    );
+
+    const dryArchive = runCli(['archive', 'v1.0.0', tmpDir, '--dry-run']);
+    assert.equal(dryArchive.status, 0, dryArchive.stderr);
+    assert.equal(
+      fs.existsSync(path.join(tmpDir, 'docs', 'reports', '2026-12-10-backend-phase1.md')),
+      true
+    );
+
+    const realArchive = runCli(['archive', 'v1.0.0', tmpDir]);
+    assert.equal(realArchive.status, 0, realArchive.stderr);
+    assert.equal(
+      fs.existsSync(path.join(tmpDir, 'docs', 'archive', 'v1.0.0', 'reports', '2026-12-10-backend-phase1.md')),
+      true
+    );
+    assert.equal(
+      fs.existsSync(path.join(tmpDir, 'docs', 'archive', 'v1.0.0', 'handoff', '2026-12-10-asisten-to-backend-done.md')),
+      true
+    );
+    assert.equal(
+      fs.existsSync(path.join(tmpDir, 'docs', 'handoff', '2026-12-14-asisten-to-frontend-open.md')),
+      true
+    );
+
+    // 3. Doctor v2 reports anti-drift diagnostics
+    const docRes = runCli(['doctor'], tmpDir);
+    assert.equal(docRes.status, 0, docRes.stderr);
+    assert.match(docRes.stdout, /Audit Anti-Drift & Keamanan/);
+    assert.match(docRes.stdout, /Project Overlays: 1 file aktif/);
+    assert.match(docRes.stdout, /Handoff open: 1 tiket/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 4. Skills anti-drift checks: no npx github:kangjessydev/kruai in role-asisten; role-devops has Mode B
+  const asisten = fs.readFileSync(
+    path.join(REPO_ROOT, '.agents', 'skills', 'role-asisten', 'SKILL.md'),
+    'utf8'
+  );
+  assert.equal(/npx github:kangjessydev\/kruai/.test(asisten), false);
+  assert.match(asisten, /Anti \*Role Collapse\*/);
+
+  const devops = fs.readFileSync(
+    path.join(REPO_ROOT, '.agents', 'skills', 'role-devops', 'SKILL.md'),
+    'utf8'
+  );
+  assert.match(devops, /Mode B \(Serverless \/ PaaS/);
+  assert.match(devops, /fresh DB/i);
+
+  // 5. A7, A8, A9 checks: role-uiux, role-retro, PWA standards, 0 hardcoded model names in SKILL.md, standard topics
+  const uiux = fs.readFileSync(
+    path.join(REPO_ROOT, '.agents', 'skills', 'role-uiux', 'SKILL.md'),
+    'utf8'
+  );
+  assert.match(uiux, /One Primary Rule/);
+  assert.match(uiux, /popstate/);
+
+  const retro = fs.readFileSync(
+    path.join(REPO_ROOT, '.agents', 'skills', 'role-retro', 'SKILL.md'),
+    'utf8'
+  );
+  assert.match(retro, /4 Sumber Bukti Nyata/);
+  assert.match(retro, /stale tests/i);
+
+  const antiSlop = fs.readFileSync(
+    path.join(REPO_ROOT, '.agents', 'references', 'anti-ai-slop-ui.md'),
+    'utf8'
+  );
+  assert.match(antiSlop, /Standar Mobile Web & PWA/);
+
+  const skillsRoot = path.join(REPO_ROOT, '.agents', 'skills');
+  for (const dir of fs.readdirSync(skillsRoot, { withFileTypes: true }).filter((d) => d.isDirectory())) {
+    const skillText = fs.readFileSync(path.join(skillsRoot, dir.name, 'SKILL.md'), 'utf8');
+    assert.equal(
+      /Gemini 4|Claude Opus|Claude Sonnet|Orchestrator \(Neon\)/.test(skillText),
+      false,
+      `Hardcoded model name found in ${dir.name}/SKILL.md`
+    );
+  }
+  for (const coreRole of ['role-asisten', 'role-frontend', 'role-backend', 'role-database', 'role-inspektur', 'role-devops', 'role-uiux', 'role-retro']) {
+    const skillText = fs.readFileSync(path.join(skillsRoot, coreRole, 'SKILL.md'), 'utf8');
+    assert.match(skillText, /## Mode \/ Topik Khusus/, `Missing ## Mode / Topik Khusus in ${coreRole}`);
   }
 });

@@ -18,8 +18,8 @@ const PACKAGE_ROOT = path.resolve(__dirname, '..');
 const CUSTOM_SECTION_MARKER = '## Custom Project Tools';
 const MANAGED_MARKER = '<!-- KRUAI:MANAGED -->';
 const META_FILENAME = '.kruai-meta.json';
-const EXCLUDED_AGENT_DIRS = new Set(['docs']);
-const EXCLUDED_AGENT_FILES = new Set([META_FILENAME]);
+const EXCLUDED_AGENT_DIRS = new Set(['docs', 'project-overlays', '.backup']);
+const EXCLUDED_AGENT_FILES = new Set([META_FILENAME, '.readonly-session', '.diff-allowlist', '.batch-anchor']);
 const VALID_IDES = new Set(['antigravity', 'cursor', 'copilot', 'all']);
 const CORE_SKILLS = new Set([
   'role-asisten',
@@ -37,6 +37,8 @@ const OPTIONAL_SKILLS = new Set([
   'role-research',
   'role-copywriter',
   'role-devops',
+  'role-uiux',
+  'role-retro',
 ]);
 const STANDALONE_SKILLS = new Set(['strict-qa-reviewer']);
 
@@ -88,12 +90,14 @@ ${colors.bold}PERINTAH:${colors.reset}
   ${colors.green}list${colors.reset}              Menampilkan daftar peran Core, Opsional, dan Standalone beserta status terpasangnya
   ${colors.green}lock-readonly${colors.reset}     Mengunci sesi ke mode Read-Only (.agents/.readonly-session) untuk hook guard
   ${colors.green}unlock${colors.reset}            Membuka kunci mode Read-Only (.agents/.readonly-session)
-  ${colors.green}doctor${colors.reset}            Memeriksa kesehatan dan kelengkapan instalasi Core KruAI di proyek
+  ${colors.green}verify-mark${colors.reset}       Tandai build/tes hijau (.agents/.batch-anchor) untuk reset Hard Batch Cap
+  ${colors.green}archive${colors.reset} <tag>     Arsipkan laporan & handoff selesai ke docs/archive/<tag>/ (mendukung --dry-run)
+  ${colors.green}doctor${colors.reset}            Memeriksa kesehatan, anti-drift, hooks, & kelengkapan instalasi KruAI di proyek
   ${colors.green}version${colors.reset}, -v       Menampilkan versi KruAI saat ini
   ${colors.green}help${colors.reset}, -h          Menampilkan panduan ini
 
 ${colors.bold}OPSI:${colors.reset}
-  ${colors.cyan}--full${colors.reset}            Pasang seluruh 13 peran sekaligus saat init/update (selain Core 6)
+  ${colors.cyan}--full${colors.reset}            Pasang seluruh 15 peran sekaligus saat init/update (selain Core 6)
   ${colors.cyan}--ide <mode>${colors.reset}      Target IDE bridge: antigravity (default), cursor, copilot, atau all
   ${colors.cyan}--with-hooks${colors.reset}      Pasang starter .agents/hooks.json (non-aktif default; aman untuk diedit)
   ${colors.cyan}--dry-run${colors.reset}         Pratinjau perubahan/konflik lokal tanpa menulis file apa pun ke disk
@@ -101,7 +105,7 @@ ${colors.bold}OPSI:${colors.reset}
 
 ${colors.bold}CONTOH:${colors.reset}
   $ ${colors.cyan}npx kruai init${colors.reset}                        # Pasang 6 peran inti untuk Antigravity di folder aktif
-  $ ${colors.cyan}npx kruai init --full --with-hooks${colors.reset}    # Pasang seluruh 13 peran + starter hooks.json
+  $ ${colors.cyan}npx kruai init --full --with-hooks${colors.reset}    # Pasang seluruh 15 peran + starter hooks.json
   $ ${colors.cyan}npx kruai add role-tester role-security${colors.reset} # Tambah peran opsional sesuai kebutuhan
   $ ${colors.cyan}npx kruai list${colors.reset}                        # Cek peran terpasang vs tersedia
   $ ${colors.cyan}npx kruai update --dry-run${colors.reset}            # Cek file baru, update, & konflik lokal dulu
@@ -235,8 +239,12 @@ function parseArgs(rawArgs) {
     return { command: 'init', target: '.', options };
   }
 
-  if (['init', 'update', 'doctor', 'check', 'list', 'lock-readonly', 'unlock', 'version', 'help'].includes(first)) {
+  if (['init', 'update', 'doctor', 'check', 'list', 'lock-readonly', 'unlock', 'verify-mark', 'version', 'help'].includes(first)) {
     return { command: first, target: positionals[1] || '.', options };
+  }
+
+  if (first === 'archive') {
+    return { command: 'archive', tag: positionals[1] || '', target: positionals[2] || '.', options };
   }
 
   if (['add', 'remove'].includes(first)) {
@@ -310,6 +318,20 @@ function syncAgentsDir(
   if (!dryRun && !fs.existsSync(destAgentsDir)) {
     fs.mkdirSync(destAgentsDir, { recursive: true });
   }
+
+  const backupStamp = new Date().toISOString().replace(/[:.]/g, '-');
+  let backupCreatedDir = null;
+
+  const backupBeforeOverwrite = (destPath, relPath) => {
+    if (dryRun || !fs.existsSync(destPath)) {
+      return;
+    }
+    const backupRoot = path.join(destAgentsDir, '.backup', backupStamp);
+    const backupTarget = path.join(backupRoot, relPath);
+    fs.mkdirSync(path.dirname(backupTarget), { recursive: true });
+    fs.copyFileSync(destPath, backupTarget);
+    backupCreatedDir = backupRoot;
+  };
 
   for (const { srcPath, relPath } of sourceFiles) {
     const destPath = path.join(destAgentsDir, relPath);
@@ -411,6 +433,11 @@ function syncAgentsDir(
     }
 
     if (mode === 'init' || force) {
+      const recordedHash = meta?.files?.[relPath];
+      const wasLocallyModified = !recordedHash || recordedHash !== destHash;
+      if (wasLocallyModified) {
+        backupBeforeOverwrite(destPath, relPath);
+      }
       stats.updated.push(relPath);
       stats.copied++;
       if (!dryRun) {
@@ -443,8 +470,35 @@ function syncAgentsDir(
   if (!dryRun) {
     writeMeta(destAgentsDir, getPackageVersion(), nextHashes);
   }
+  if (backupCreatedDir) {
+    stats.notes.push(
+      `Backup otomatis file yang tertimpa disimpan di .agents/.backup/${backupStamp}/`
+    );
+  }
 
   return { stats, metaVersionBefore };
+}
+
+function ensureProjectOverlays(destAgentsDir, dryRun = false) {
+  const overlaysDir = path.join(destAgentsDir, 'project-overlays');
+  const readmeDest = path.join(overlaysDir, 'README.md');
+  if (fs.existsSync(readmeDest)) {
+    return;
+  }
+  if (dryRun) {
+    return;
+  }
+  const readmeSrc = path.join(PACKAGE_ROOT, '.agents', 'project-overlays', 'README.md');
+  fs.mkdirSync(overlaysDir, { recursive: true });
+  if (fs.existsSync(readmeSrc)) {
+    fs.copyFileSync(readmeSrc, readmeDest);
+  } else {
+    fs.writeFileSync(
+      readmeDest,
+      '# Project Overlays\n\nSimpan aturan lokal per peran di `.agents/project-overlays/<role>.md`.\n',
+      'utf8'
+    );
+  }
 }
 
 /**
@@ -669,8 +723,12 @@ function validateSourceAndTarget(targetPathArg) {
 }
 
 function printPreservedNotes(stats) {
-  if (stats.preserved > 0) {
-    console.log(`${colors.cyan}🛡️  ${stats.preserved} kustomisasi proyek dipertahankan:${colors.reset}`);
+  if (stats.preserved > 0 || stats.notes.length > 0) {
+    const label =
+      stats.preserved > 0
+        ? `🛡️  ${stats.preserved} kustomisasi proyek dipertahankan:`
+        : '🛡️  Catatan keamanan update:';
+    console.log(`${colors.cyan}${label}${colors.reset}`);
     for (const note of stats.notes) {
       console.log(`   - ${note}`);
     }
@@ -760,6 +818,7 @@ function handleInit(
     if (!options.dryRun) {
       ensureStarterDocs(targetDir);
     }
+    ensureProjectOverlays(destAgentsDir, options.dryRun);
     syncIdeBridges(targetDir, options.ide, stats, {
       refreshExistingManaged: false,
       dryRun: options.dryRun,
@@ -777,6 +836,10 @@ function handleInit(
     printPreservedNotes(stats);
     printConflictResolutionGuide(stats);
     console.log(`
+${colors.bold}Rekomendasi .gitignore:${colors.reset}
+  Commit ${colors.cyan}.agents/${colors.reset} (termasuk ${colors.cyan}.agents/project-overlays/${colors.reset}) ke Git agar kustomisasi terlacak.
+  Cukup ignore file runtime: ${colors.dim}.agents/.readonly-session, .agents/.diff-allowlist, .agents/.batch-anchor, .agents/.backup/${colors.reset}
+
 ${colors.bold}Langkah Selanjutnya untuk Vibe Coder:${colors.reset}
   1. Buka proyek ini di ${colors.bold}Google Antigravity IDE${colors.reset}, ${colors.bold}Cursor${colors.reset}, atau ${colors.bold}GitHub Copilot${colors.reset}.
   2. Buka jendela chat AI dan ketik:
@@ -814,6 +877,7 @@ function handleUpdate(
       force: options.force,
       full: options.full,
     });
+    ensureProjectOverlays(destAgentsDir, options.dryRun);
     syncIdeBridges(targetDir, options.ide, stats, {
       refreshExistingManaged: !options.ideExplicit,
       dryRun: options.dryRun,
@@ -832,7 +896,14 @@ function handleUpdate(
     );
     printPreservedNotes(stats);
     printConflictResolutionGuide(stats);
-    console.log(`${colors.dim}   Catatan: folder docs/ dan kustomisasi pengguna tidak ditimpa.${colors.reset}\n`);
+    if (!fs.existsSync(path.join(destAgentsDir, 'hooks.json'))) {
+      console.log(
+        `${colors.yellow}💡 Tip Keamanan:${colors.reset} .agents/hooks.json belum terpasang. Jalankan ${colors.cyan}npx kruai update --with-hooks${colors.reset} untuk memasang guard otomatis.`
+      );
+    }
+    console.log(
+      `${colors.dim}   Catatan: folder docs/ dan .agents/project-overlays/ tidak pernah ditimpa.${colors.reset}\n`
+    );
   } catch (err) {
     console.error(`${colors.red}❌ Gagal memperbarui KruAI: ${err.message}${colors.reset}`);
     process.exit(1);
@@ -886,7 +957,91 @@ function handleDoctor() {
     console.log(`\n${colors.cyan}+ Opsional terpasang:${colors.reset} ${installedOptional.join(', ')}`);
   }
 
-  console.log(`\n${colors.bold}Hasil:${colors.reset} ${healthy}/${checks.length} komponen inti aktif.`);
+  // Audit Kesehatan & Anti-Drift (v0.4.0)
+  const warnings = [];
+  console.log(`\n${colors.bold}Audit Anti-Drift & Keamanan:${colors.reset}`);
+
+  // 1. Hooks status
+  const hooksPath = path.join(agentsDir, 'hooks.json');
+  if (!fs.existsSync(hooksPath)) {
+    warnings.push('.agents/hooks.json belum terpasang (jalankan: npx kruai init --with-hooks)');
+    console.log(`  ${colors.yellow}⚠${colors.reset} Hooks: belum terpasang (.agents/hooks.json tidak ada)`);
+  } else {
+    try {
+      const hooksCfg = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
+      const entries = Object.entries(hooksCfg);
+      const activeCount = entries.filter(([, cfg]) => cfg && cfg.enabled !== false).length;
+      if (activeCount === 0) {
+        warnings.push(`0/${entries.length} hook aktif di .agents/hooks.json`);
+        console.log(`  ${colors.yellow}⚠${colors.reset} Hooks: 0/${entries.length} aktif (aktifkan minimal destructive-command-guard & readonly-trust-boundary)`);
+      } else {
+        console.log(`  ${colors.green}✔${colors.reset} Hooks: ${activeCount}/${entries.length} aktif`);
+      }
+    } catch {
+      warnings.push('.agents/hooks.json bukan JSON valid');
+      console.log(`  ${colors.red}✖${colors.reset} Hooks: .agents/hooks.json gagal diparsing`);
+    }
+  }
+
+  // 2. Project Overlays
+  const overlaysDir = path.join(agentsDir, 'project-overlays');
+  const overlayFiles = fs.existsSync(overlaysDir)
+    ? fs.readdirSync(overlaysDir).filter((f) => f.endsWith('.md') && f !== 'README.md')
+    : [];
+  console.log(`  ${colors.cyan}ℹ${colors.reset} Project Overlays: ${overlayFiles.length} file aktif di .agents/project-overlays/`);
+
+  // 3. Roster vs Installed Skills drift
+  const rosterPath = path.join(agentsDir, 'roster.md');
+  const skillsDir = path.join(agentsDir, 'skills');
+  if (fs.existsSync(rosterPath) && fs.existsSync(skillsDir)) {
+    const rosterText = fs.readFileSync(rosterPath, 'utf8');
+    const activeInRoster = new Set(
+      [...rosterText.matchAll(/^\|\s*`\/(role-[a-z0-9-]+)`\s*\|\s*✅\s*\|/gm)].map((m) => m[1])
+    );
+    const installedRoles = new Set(
+      fs
+        .readdirSync(skillsDir, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && d.name.startsWith('role-'))
+        .map((d) => d.name)
+    );
+    const unregisteredRoles = [...installedRoles].filter((r) => !activeInRoster.has(r));
+    if (unregisteredRoles.length > 0) {
+      warnings.push(`Peran di .agents/skills/ belum terdaftar ✅ di roster.md: ${unregisteredRoles.join(', ')}`);
+      console.log(`  ${colors.yellow}⚠${colors.reset} Roster drift: peran belum terdaftar di roster.md → ${unregisteredRoles.join(', ')}`);
+    } else {
+      console.log(`  ${colors.green}✔${colors.reset} Roster sinkron (${installedRoles.size} peran terpasang)`);
+    }
+  }
+
+  // 4. Zombie open handoffs & docs bloat
+  const handoffDir = path.join(cwd, 'docs', 'handoff');
+  if (fs.existsSync(handoffDir)) {
+    const handoffFiles = fs.readdirSync(handoffDir).filter((f) => f.endsWith('.md'));
+    const openHandoffs = [];
+    for (const file of handoffFiles) {
+      const content = fs.readFileSync(path.join(handoffDir, file), 'utf8');
+      if (/^Status:\s*open\b/im.test(content)) {
+        openHandoffs.push(file);
+      }
+    }
+    if (openHandoffs.length > 0) {
+      warnings.push(`${openHandoffs.length} handoff masih berstatus open`);
+      console.log(`  ${colors.yellow}⚠${colors.reset} Handoff open: ${openHandoffs.length} tiket (tutup menjadi Status: done setelah selesai)`);
+    } else {
+      console.log(`  ${colors.green}✔${colors.reset} Handoff bersih (0 tiket open tertinggal)`);
+    }
+  }
+
+  const reportsDir = path.join(cwd, 'docs', 'reports');
+  if (fs.existsSync(reportsDir)) {
+    const reportCount = fs.readdirSync(reportsDir).filter((f) => f.endsWith('.md')).length;
+    if (reportCount > 30) {
+      warnings.push(`${reportCount} laporan di docs/reports/ — pertimbangkan npx kruai archive <tag>`);
+      console.log(`  ${colors.yellow}⚠${colors.reset} Context bloat: ${reportCount} laporan di docs/reports/ (jalankan: npx kruai archive <tag>)`);
+    }
+  }
+
+  console.log(`\n${colors.bold}Hasil:${colors.reset} ${healthy}/${checks.length} komponen inti aktif (${warnings.length} peringatan anti-drift).`);
   if (healthy === checks.length) {
     console.log(`${colors.green}${colors.bold}Semua sistem inti KruAI sehat dan siap tempur! 🚀${colors.reset}\n`);
   } else {
@@ -1036,6 +1191,80 @@ function handleUnlock() {
   }
 }
 
+function handleVerifyMark() {
+  const cwd = process.cwd();
+  const agentsDir = path.join(cwd, '.agents');
+  if (!fs.existsSync(agentsDir)) {
+    console.error(`${colors.red}❌ Error: Folder .agents/ tidak ditemukan. Jalankan 'npx kruai init' terlebih dahulu.${colors.reset}`);
+    process.exit(1);
+  }
+  const anchorPath = path.join(agentsDir, '.batch-anchor');
+  const payload = {
+    verifiedAt: new Date().toISOString(),
+  };
+  fs.writeFileSync(anchorPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  console.log(`${colors.green}✅ Penanda verifikasi batch diperbarui:${colors.reset} .agents/.batch-anchor`);
+}
+
+function handleArchive(tag, targetPathArg = '.', options = { dryRun: false }) {
+  printBanner();
+  if (!tag || !/^[a-zA-Z0-9._-]+$/.test(tag)) {
+    console.error(
+      `${colors.red}❌ Error: Sebutkan nama tag arsip yang valid (huruf/angka/.-_). Contoh: npx kruai archive v1.0.0${colors.reset}`
+    );
+    process.exit(1);
+  }
+
+  const targetDir = path.resolve(process.cwd(), targetPathArg);
+  const docsDir = path.join(targetDir, 'docs');
+  const reportsDir = path.join(docsDir, 'reports');
+  const handoffDir = path.join(docsDir, 'handoff');
+  const archiveBase = path.join(docsDir, 'archive', tag);
+
+  if (!fs.existsSync(docsDir)) {
+    console.error(`${colors.red}❌ Error: Folder docs/ tidak ditemukan di ${targetDir}.${colors.reset}`);
+    process.exit(1);
+  }
+
+  const movedReports = [];
+  const movedHandoffs = [];
+  const keptOpenHandoffs = [];
+
+  if (fs.existsSync(reportsDir)) {
+    for (const file of fs.readdirSync(reportsDir).filter((f) => f.endsWith('.md'))) {
+      movedReports.push(file);
+      if (!options.dryRun) {
+        const destDir = path.join(archiveBase, 'reports');
+        fs.mkdirSync(destDir, { recursive: true });
+        fs.renameSync(path.join(reportsDir, file), path.join(destDir, file));
+      }
+    }
+  }
+
+  if (fs.existsSync(handoffDir)) {
+    for (const file of fs.readdirSync(handoffDir).filter((f) => f.endsWith('.md'))) {
+      const fullPath = path.join(handoffDir, file);
+      const content = fs.readFileSync(fullPath, 'utf8');
+      if (/^Status:\s*open\b/im.test(content)) {
+        keptOpenHandoffs.push(file);
+        continue;
+      }
+      movedHandoffs.push(file);
+      if (!options.dryRun) {
+        const destDir = path.join(archiveBase, 'handoff');
+        fs.mkdirSync(destDir, { recursive: true });
+        fs.renameSync(fullPath, path.join(destDir, file));
+      }
+    }
+  }
+
+  const prefix = options.dryRun ? '[DRY-RUN] ' : '';
+  console.log(`${colors.green}📦 ${prefix}Arsip docs ke docs/archive/${tag}/:${colors.reset}`);
+  console.log(`   - Laporan diarsipkan : ${movedReports.length}`);
+  console.log(`   - Handoff ditutup    : ${movedHandoffs.length}`);
+  console.log(`   - Handoff open tetap : ${keptOpenHandoffs.length}\n`);
+}
+
 // CLI Argument Routing
 const parsed = parseArgs(process.argv.slice(2));
 
@@ -1066,6 +1295,12 @@ switch (parsed.command) {
     break;
   case 'unlock':
     handleUnlock();
+    break;
+  case 'verify-mark':
+    handleVerifyMark();
+    break;
+  case 'archive':
+    handleArchive(parsed.tag, parsed.target, parsed.options);
     break;
   case 'doctor':
   case 'check':
