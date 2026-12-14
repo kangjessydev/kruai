@@ -42,7 +42,7 @@ Format penulisan mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1
   - Seluruh nama model spesifik dihapus dari 15 `SKILL.md` (diganti **Tier Kapabilitas**: *Deep Reasoning / Balanced / Fast*) dan dipusatkan di `.agents/references/orchestrator-and-hooks-guide.md`.
 
 ### Dihapus & Alasan (Removed)
-- **Inline One-Liner `node -e` pada `.agents/templates/hooks.json`:** Dihapus dan digantikan skrip terpusat `.agents/scripts/kruai-hook.mjs` karena one-liner JSON sulit diuji, rentan *escape error*, dan menyebabkan 7 bug keamanan/logika pada evaluasi lapangan `sangray-app` (#1).
+- **Inline One-Liner `node -e` pada `.agents/templates/hooks.json`:** Dihapus dan digantikan skrip terpusat `.agents/scripts/kruai-hook.mjs` karena one-liner JSON sulit diuji, rentan *escape error*, dan menyebabkan 7 bug keamanan/logika pada evaluasi lapangan proyek produksi (#1).
 - **Perintah `npx github:kangjessydev/kruai` di `role-asisten/SKILL.md`:** Diseragamkan ke `npx kruai` agar konsisten dengan seluruh dokumentasi CLI.
 - **Hardcode nama model spesifik di berkas `SKILL.md`:** Dihapus agar tidak cepat usang lintas vendor/versi IDE; pemetaan contoh model dipusatkan di `.agents/references/orchestrator-and-hooks-guide.md`.
 
@@ -54,7 +54,7 @@ Format penulisan mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1
 - **Lisensi MIT Resmi (`LICENSE`):** Menambahkan berkas `LICENSE` di root repositori agar kompatibel dengan standar rilis GitHub dan ekosistem open-source.
 - **Dokumentasi Bilingual Profesional:**
   - `README.md` (Bahasa Inggris — utama) & `README.id.md` (Bahasa Indonesia): Dokumentasi baru bebas klise AI yang menyoroti Core-6 Pack, `kruai add/remove/list/lock-readonly`, Hard Hooks, sinergi `/swarm` & `/teamwork`, Mode Web App (`AGENTS.md`), serta standalone skill `strict-qa-reviewer`.
-- **Backport Skill Spesialis & Prinsip UI/UX Universal (dari evaluasi `sangray-app`):**
+- **Backport Skill Spesialis & Prinsip UI/UX Universal (dari evaluasi proyek produksi):**
   - `.agents/skills/role-tester/SKILL.md`: Penguji **Red-First TDD** (*Iron Law*), 8 dimensi inversi (*Boundary Value Analysis* `N-1`/`N`/`N+1`, *State Transition*, *Property-Based Invariants*, *Falsifiability/Mutation*), dan *Independent Oracle* anti-tautologis (hanya menulis file tes & laporan).
   - `.agents/skills/role-simplifier/SKILL.md`: Spesialis refactoring *behavior-preserving* untuk memecah *God-Files* (`>600` baris), ekstraksi DRY, pembersihan kode mati (wajib catat `Dihapus & Alasan`), dan metrik Sebelum vs Sesudah.
   - `.agents/skills/role-security/SKILL.md`: Auditor keamanan *read-only* berlapis (OWASP Top 10, CWE, RBAC/IDOR, secrets/seed fail-closed, defense-in-depth finansial, SSRF/XSS).
