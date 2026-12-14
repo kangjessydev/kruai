@@ -16,7 +16,7 @@ Agen AI coding bekerja cepat, tetapi tanpa pagar struktural mereka sering melenc
 # 1. Pasang Core Pack (6 peran inti) ke proyek Anda
 npx github:kangjessydev/kruai init
 
-# Atau pasang seluruh 13 peran + starter lifecycle hooks + semua bridge IDE
+# Atau pasang seluruh 15 peran + starter lifecycle hooks + semua bridge IDE
 npx github:kangjessydev/kruai init --full --with-hooks --ide all
 
 # 2. Tambah peran spesialis hanya saat proyek membutuhkannya
@@ -73,33 +73,37 @@ Lalu buka chat AI di IDE dan mulai dari satu pintu masuk:
 | `/role-simplifier` | File terlalu gemuk (`> 600` baris) atau duplikasi (`≥ 2` tempat); refactor *behavior-preserving* + metrik sebelum/sesudah. | Ya (Refactor) |
 | `/role-research` | Membandingkan library, API pihak ketiga, atau hosting lewat docs resmi, Context7, & *live registry ping*. | **Tidak (Read-Only)** |
 | `/role-copywriter` | Teks produk, microcopy UX, pesan error, dan dokumentasi bebas klise AI. | Docs / Copy |
-| `/role-devops` | Audit `.env` produksi, VPS/Docker, release gate semver, backup, & *live smoke check*. | Config / CI / Tests |
+| `/role-devops` | Audit `.env` produksi, VPS/SSH & Serverless/PaaS free-tier, release gate *fresh DB*, backup, & *smoke check*. | Config / CI / Tests |
+| `/role-uiux` | Arsitek UX, hierarki informasi (*One Primary Rule*), audit heuristik `P0`–`P3`, & standar Mobile Web/PWA. | **Tidak (Read-Only)** |
+| `/role-retro` | Retrospektif berbasis bukti nyata: temuan `role-inspektur`, *stale tests*, *hotspot* `CHANGELOG`, & drift `.agents/`. | **Tidak (Read-Only)** |
 
 ---
 
 ## Pagar Teknis (`.agents/hooks.json`) & Perintah CLI
 
-Aturan berbasis teks saja bergantung pada kepatuhan LLM. KruAI menyediakan `.agents/templates/hooks.json` (dipasang via `--with-hooks`, non-aktif secara default agar aman ditinjau dulu) untuk mengunci batasan di level eksekusi tool:
+Aturan berbasis teks saja bergantung pada kepatuhan LLM. KruAI menyediakan `.agents/templates/hooks.json` yang ditenagai `.agents/scripts/kruai-hook.mjs` (dipasang via `--with-hooks`, dengan 2 guard keamanan inti aktif default serta dukungan payload Antigravity, Claude Code, dan Cursor):
 
-- **`kruai-destructive-command-guard` (`PreToolUse`):** Mencegat `git push --force`, `DROP TABLE`, `TRUNCATE`, dan `rm -rf /`.
-- **`kruai-readonly-trust-boundary` (`PreToolUse`):** Memblokir penulisan di luar `docs/reports/`, `docs/handoff/`, `CHANGELOG.md`, dan `docs/decisions.md` saat sesi audit dikunci, serta **melarang agen mengedit `.agents/.readonly-session`, `.agents/.diff-allowlist`, maupun `.agents/hooks.json` sendiri** (*Anti-Self-Tampering*).
-- **`kruai-hard-batch-cap` (`PreToolUse`):** Memicu `force_ask` jika sudah ada `≥ 3` file kode berubah di `git diff --name-only` dan agen mencoba mengedit file kode ke-4 tanpa jeda verifikasi tes.
-- **`kruai-diff-allowlist-check` (`PreToolUse`):** Membandingkan `git diff --name-only` terhadap `.agents/.diff-allowlist` saat `git commit` / `git push`.
+- **`kruai-destructive-command-guard` (`PreToolUse`, aktif):** Mencegat `git push -f/--force/--force-with-lease`, `git reset --hard`, `git clean -fd`, `DROP TABLE/DATABASE/SCHEMA`, `TRUNCATE`, `DELETE` tanpa `WHERE`, dan `rm -rf`/`-fr` (*fail-closed* `force_ask` jika JSON rusak).
+- **`kruai-readonly-trust-boundary` (`PreToolUse`, aktif):** Memblokir penulisan file maupun perintah shell bermutasi (`rm`, `sed -i`, `tee`, `>`) ke luar `docs/reports/`, `docs/handoff/`, `CHANGELOG.md`, dan `docs/decisions.md` saat sesi audit dikunci, serta mencegah *anti-self-tampering* terhadap `.readonly-session`, `.diff-allowlist`, `.batch-anchor`, `hooks.json`, dan `kruai-hook.mjs`.
+- **`kruai-hard-batch-cap` (`PreToolUse`, opt-in):** Menghitung file kode (unstaged + staged + untracked) sejak `.agents/.batch-anchor` (`npx kruai verify-mark`) dan memicu `force_ask` pada file ke-4.
+- **`kruai-diff-allowlist-check` (`PreToolUse`, opt-in):** Memeriksa gabungan file unstaged + staged (`--cached`) + untracked terhadap `.agents/.diff-allowlist` saat `git commit` / `git push`.
 
 ### Referensi CLI
 
 ```bash
 npx github:kangjessydev/kruai init [target] [--full] [--with-hooks] [--ide antigravity|cursor|copilot|all] [--dry-run]
 npx github:kangjessydev/kruai update [target] [--full] [--dry-run] [--force]
-npx github:kangjessydev/kruai add <role...>       # mis. role-tester strict-qa-reviewer
+npx github:kangjessydev/kruai add <role...>       # mis. role-tester role-uiux strict-qa-reviewer
 npx github:kangjessydev/kruai remove <role...>    # Copot peran opsional
 npx github:kangjessydev/kruai list                # Lihat peran terpasang vs tersedia
 npx github:kangjessydev/kruai lock-readonly       # Kunci .agents/.readonly-session sebelum audit
 npx github:kangjessydev/kruai unlock              # Buka kunci setelah audit selesai
-npx github:kangjessydev/kruai doctor              # Verifikasi 14/14 komponen inti
+npx github:kangjessydev/kruai verify-mark         # Reset penanda Hard Batch Cap (.agents/.batch-anchor)
+npx github:kangjessydev/kruai archive <tag>       # Arsipkan laporan & handoff selesai ke docs/archive/<tag>/
+npx github:kangjessydev/kruai doctor              # Verifikasi 14/14 komponen inti + audit anti-drift
 ```
 
-> **Smart Update:** `kruai update` melacak hash SHA-256 di `.agents/.kruai-meta.json` sehingga `docs/`, `hooks.json`, `Custom Project Tools`, dan modifikasi lokal Anda tidak akan tertimpa diam-diam.
+> **Project Overlays & Smart Update:** Simpan aturan spesifik proyek di `.agents/project-overlays/<role>.md` — `kruai update` (bahkan `--force`) tidak pernah menyentuh `project-overlays/` maupun `docs/`, melacak hash SHA-256 di `.agents/.kruai-meta.json`, dan otomatis mem-backup file lokal yang dimodifikasi ke `.agents/.backup/` sebelum `--force` menimpanya.
 
 ---
 

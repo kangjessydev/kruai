@@ -16,7 +16,7 @@ AI coding agents are fast, but without structural guardrails they drift across f
 # 1. Install the Core Pack (6 essential roles) into your project
 npx github:kangjessydev/kruai init
 
-# Or install all 13 roles + starter lifecycle hooks + multi-IDE bridges
+# Or install all 15 roles + starter lifecycle hooks + multi-IDE bridges
 npx github:kangjessydev/kruai init --full --with-hooks --ide all
 
 # 2. Add optional specialist roles only when your project needs them
@@ -73,33 +73,37 @@ Then open your AI chat and start with a single entry point:
 | `/role-simplifier` | Fat files (`> 600` lines) or duplicated logic (`≥ 2` places); *behavior-preserving* refactor with before/after metrics. | Yes (Refactor) |
 | `/role-research` | Comparing libraries, third-party APIs, or hosting via official docs, Context7, and live registry pings. | **No (Read-Only)** |
 | `/role-copywriter` | Product copy, UX microcopy, error messages, and anti-AI-text-slop documentation. | Docs / Copy |
-| `/role-devops` | Production `.env`, VPS/Docker audits, semver release gates, backups, and post-deploy smoke checks. | Config / CI / Tests |
+| `/role-devops` | Production `.env`, VPS/SSH & Serverless/PaaS free-tier audits, fresh-DB release gates, backups, & smoke checks. | Config / CI / Tests |
+| `/role-uiux` | UX architecture, information hierarchy (*One Primary Rule*), `P0`–`P3` heuristic audits, & Mobile Web/PWA standards. | **No (Read-Only)** |
+| `/role-retro` | Evidence-based process retrospective scanning `role-inspektur` findings, *stale tests*, `CHANGELOG` hotspots, & `.agents/` drift. | **No (Read-Only)** |
 
 ---
 
 ## Hard Guardrails & CLI Commands
 
-Prompt rules alone rely on LLM compliance. KruAI includes `.agents/templates/hooks.json` (installed via `--with-hooks`, disabled by default so you can review before enabling) to enforce boundaries at the tool-execution layer:
+Prompt rules alone rely on LLM compliance. KruAI includes `.agents/templates/hooks.json` powered by `.agents/scripts/kruai-hook.mjs` (installed via `--with-hooks`, with the 2 core safety guards enabled by default and multi-IDE payload support for Antigravity, Claude Code, and Cursor):
 
-- **`kruai-destructive-command-guard` (`PreToolUse`):** Intercepts `git push --force`, `DROP TABLE`, `TRUNCATE`, and `rm -rf /`.
-- **`kruai-readonly-trust-boundary` (`PreToolUse`):** Blocks writes outside `docs/reports/`, `docs/handoff/`, `CHANGELOG.md`, and `docs/decisions.md` during locked audit sessions, and **blocks agents from editing `.agents/.readonly-session`, `.agents/.diff-allowlist`, or `.agents/hooks.json` themselves** (*Anti-Self-Tampering*).
-- **`kruai-hard-batch-cap` (`PreToolUse`):** Triggers `force_ask` if `≥ 3` non-doc code files are already modified in `git diff --name-only` and the agent attempts to edit a 4th code file without pausing to test.
-- **`kruai-diff-allowlist-check` (`PreToolUse`):** Checks `git diff --name-only` against `.agents/.diff-allowlist` on `git commit` / `git push`.
+- **`kruai-destructive-command-guard` (`PreToolUse`, enabled):** Intercepts `git push -f/--force/--force-with-lease`, `git reset --hard`, `git clean -fd`, `DROP TABLE/DATABASE/SCHEMA`, `TRUNCATE`, `DELETE` without `WHERE`, and `rm -rf`/`-fr` (fail-closed `force_ask` on malformed JSON).
+- **`kruai-readonly-trust-boundary` (`PreToolUse`, enabled):** Blocks file writes and mutating shell commands (`rm`, `sed -i`, `tee`, `>`) outside `docs/reports/`, `docs/handoff/`, `CHANGELOG.md`, and `docs/decisions.md` during locked audit sessions, and prevents self-tampering of `.agents/.readonly-session`, `.agents/.diff-allowlist`, `.agents/.batch-anchor`, `hooks.json`, or `kruai-hook.mjs`.
+- **`kruai-hard-batch-cap` (`PreToolUse`, opt-in):** Tracks unstaged + staged + untracked code files since `.agents/.batch-anchor` (`npx kruai verify-mark`) and triggers `force_ask` at `≥ 3` files.
+- **`kruai-diff-allowlist-check` (`PreToolUse`, opt-in):** Checks unstaged + staged (`--cached`) + untracked files against `.agents/.diff-allowlist` on `git commit` / `git push`.
 
 ### CLI Reference
 
 ```bash
 npx github:kangjessydev/kruai init [target] [--full] [--with-hooks] [--ide antigravity|cursor|copilot|all] [--dry-run]
 npx github:kangjessydev/kruai update [target] [--full] [--dry-run] [--force]
-npx github:kangjessydev/kruai add <role...>       # e.g. role-tester strict-qa-reviewer
+npx github:kangjessydev/kruai add <role...>       # e.g. role-tester role-uiux strict-qa-reviewer
 npx github:kangjessydev/kruai remove <role...>    # Remove optional roles cleanly
 npx github:kangjessydev/kruai list                # Show installed vs available roles
 npx github:kangjessydev/kruai lock-readonly       # Lock .agents/.readonly-session before audit
 npx github:kangjessydev/kruai unlock              # Unlock after audit
-npx github:kangjessydev/kruai doctor              # Verify 14/14 core components
+npx github:kangjessydev/kruai verify-mark         # Reset Hard Batch Cap anchor (.agents/.batch-anchor)
+npx github:kangjessydev/kruai archive <tag>       # Archive closed reports & handoffs to docs/archive/<tag>/
+npx github:kangjessydev/kruai doctor              # Verify 14/14 core components + anti-drift audit
 ```
 
-> **Smart Update:** `kruai update` tracks SHA-256 hashes in `.agents/.kruai-meta.json` so your `docs/`, `hooks.json`, `Custom Project Tools`, and local skill overrides are never silently overwritten.
+> **Project Overlays & Smart Update:** Put project-specific rules in `.agents/project-overlays/<role>.md` — `kruai update` (even `--force`) never touches `project-overlays/` or `docs/`, tracks SHA-256 hashes in `.agents/.kruai-meta.json`, and auto-backups locally modified starter files to `.agents/.backup/` before `--force` overwrites.
 
 ---
 
