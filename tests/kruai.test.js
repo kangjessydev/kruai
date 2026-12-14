@@ -775,3 +775,104 @@ test('v0.4.0: Project Overlays survive --force, auto-backup created, archive & d
     assert.match(skillText, /## Mode \/ Topik Khusus/, `Missing ## Mode / Topik Khusus in ${coreRole}`);
   }
 });
+
+test('v0.4.1 patch: B1-B5 (template handoff open regex, 2-way roster drift + dedup, doctor update --with-hooks, dry-run overlay, inline script guard)', () => {
+  const tmpDir = makeTempDir('kruai-v041-');
+  try {
+    assert.equal(runCli(['init', tmpDir]).status, 0);
+
+    // B1: 4 handoff format variations (3 open, 1 done with HTML comment containing 'open')
+    const handoffDir = path.join(tmpDir, 'docs', 'handoff');
+    fs.writeFileSync(
+      path.join(handoffDir, '2026-12-14-a-open-template.md'),
+      '# Handoff\n- **Status:** open  <!-- open -> accepted -> done | rejected -->\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(handoffDir, '2026-12-14-b-open-backtick.md'),
+      '# Handoff\n- **Status:** `open`\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(handoffDir, '2026-12-14-c-open-plain.md'),
+      'Status: open\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(handoffDir, '2026-12-14-d-done-comment.md'),
+      '# Handoff\n- **Status:** done  <!-- open -> accepted -> done | rejected -->\n',
+      'utf8'
+    );
+
+    // B2: Custom Project Tools role-custom-tool + duplicate /role-uiux in Custom Project Tools
+    const rosterPath = path.join(tmpDir, '.agents', 'roster.md');
+    const customToolsReplacement =
+      '| `/role-custom-tool` | Custom local tool | .agents/skills/role-custom-tool/SKILL.md |\n' +
+      '| `/role-uiux` | Legacy local UI/UX | .agents/skills/role-uiux/SKILL.md |';
+    fs.writeFileSync(
+      rosterPath,
+      fs
+        .readFileSync(rosterPath, 'utf8')
+        .replace('| *(Belum ada tool lokal yang diadopsi)* | - | - |', customToolsReplacement),
+      'utf8'
+    );
+    fs.mkdirSync(path.join(tmpDir, '.agents', 'skills', 'role-custom-tool'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, '.agents', 'skills', 'role-custom-tool', 'SKILL.md'),
+      '---\nname: role-custom-tool\ndescription: Custom\n---\n',
+      'utf8'
+    );
+
+    // B2 + B3: doctor checks 2-way roster drift, ignores Custom Project Tools, and recommends update --with-hooks
+    const docOut = stripAnsi(runCli(['doctor'], tmpDir).stdout);
+    assert.match(docOut, /Handoff open: 3 tiket/);
+    assert.match(docOut, /update --with-hooks/);
+    assert.equal(/init --with-hooks/.test(docOut), false);
+    assert.equal(/belum terdaftar di roster\.md → .*role-custom-tool/.test(docOut), false);
+    assert.match(docOut, /peran ✅ belum terpasang.*role-blueprint/);
+
+    // B1: archive keeps all 3 open handoffs and moves only the done one
+    const archOut = stripAnsi(runCli(['archive', 'v1.0.0', tmpDir]).stdout);
+    assert.match(archOut, /Handoff ditutup\s*:\s*1/);
+    assert.match(archOut, /Handoff open tetap\s*:\s*3/);
+    assert.equal(
+      fs.existsSync(path.join(tmpDir, 'docs', 'archive', 'v1.0.0', 'handoff', '2026-12-14-d-done-comment.md')),
+      true
+    );
+    assert.equal(fs.existsSync(path.join(handoffDir, '2026-12-14-a-open-template.md')), true);
+
+    // B4: update --dry-run reports project-overlays/README.md in BARU when missing
+    fs.rmSync(path.join(tmpDir, '.agents', 'project-overlays'), { recursive: true, force: true });
+    const dryOut = stripAnsi(runCli(['update', tmpDir, '--dry-run']).stdout);
+    assert.match(dryOut, /BARU \(\d+\):[\s\S]*project-overlays\/README\.md/);
+    assert.equal(fs.existsSync(path.join(tmpDir, '.agents', 'project-overlays', 'README.md')), false);
+
+    // B2: real update dedups /role-uiux from Custom Project Tools while keeping /role-custom-tool
+    const updOut = stripAnsi(runCli(['update', tmpDir]).stdout);
+    assert.match(updOut, /Duplikat Custom Project Tools dihapus.*\/role-uiux/);
+    const mergedRoster = fs.readFileSync(rosterPath, 'utf8');
+    const customSection = mergedRoster.slice(mergedRoster.indexOf('## Custom Project Tools'));
+    assert.equal(customSection.includes('/role-custom-tool'), true);
+    assert.equal(customSection.includes('/role-uiux'), false);
+
+    // B5: help text reflects 2 core safety guards enabled default, and kruai-hook gates mutating inline scripts
+    const helpOut = stripAnsi(runCli(['--help']).stdout);
+    assert.match(helpOut, /2 guard keamanan inti aktif default/);
+
+    const hookScript = path.join(REPO_ROOT, '.agents', 'scripts', 'kruai-hook.mjs');
+    const inlineWriteRes = JSON.parse(
+      execFileSync(process.execPath, [hookScript, 'readonly-boundary'], {
+        env: { ...process.env, KRUAI_READONLY_ROLE: '1' },
+        input: JSON.stringify({
+          toolCall: {
+            args: { CommandLine: 'node -e "require(\'fs\').writeFileSync(\'src/x.ts\', \'a\')"' },
+          },
+        }),
+        encoding: 'utf8',
+      })
+    );
+    assert.equal(inlineWriteRes.decision, 'force_ask');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

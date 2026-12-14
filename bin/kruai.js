@@ -99,7 +99,7 @@ ${colors.bold}PERINTAH:${colors.reset}
 ${colors.bold}OPSI:${colors.reset}
   ${colors.cyan}--full${colors.reset}            Pasang seluruh 15 peran sekaligus saat init/update (selain Core 6)
   ${colors.cyan}--ide <mode>${colors.reset}      Target IDE bridge: antigravity (default), cursor, copilot, atau all
-  ${colors.cyan}--with-hooks${colors.reset}      Pasang starter .agents/hooks.json (non-aktif default; aman untuk diedit)
+  ${colors.cyan}--with-hooks${colors.reset}      Pasang starter .agents/hooks.json (2 guard keamanan inti aktif default; aman disesuaikan)
   ${colors.cyan}--dry-run${colors.reset}         Pratinjau perubahan/konflik lokal tanpa menulis file apa pun ke disk
   ${colors.cyan}--force${colors.reset}           Paksa timpa file .agents/ yang berkonflik dengan versi starter terbaru
 
@@ -382,9 +382,29 @@ function syncAgentsDir(
         let mergedContent = srcContent;
 
         if (destCustom.trim() !== srcCustom.trim()) {
-          mergedContent = srcContent.slice(0, srcIdx) + destCustom;
+          const coreShortcuts = new Set(
+            [...srcContent.slice(0, srcIdx).matchAll(/^\|\s*`\/(role-[a-z0-9-]+)`\s*\|/gm)].map(
+              (m) => m[1]
+            )
+          );
+          const dedupedLines = [];
+          const removedDupes = [];
+          for (const line of destCustom.split(/\r?\n/)) {
+            const m = line.match(/^\|\s*`?\/(role-[a-z0-9-]+)`?\s*\|/);
+            if (m && coreShortcuts.has(m[1])) {
+              removedDupes.push(`/${m[1]}`);
+              continue;
+            }
+            dedupedLines.push(line);
+          }
+          mergedContent = srcContent.slice(0, srcIdx) + dedupedLines.join('\n');
           stats.preserved++;
           stats.notes.push('Bagian Custom Project Tools di .agents/roster.md dipertahankan.');
+          if (removedDupes.length > 0) {
+            stats.notes.push(
+              `Duplikat Custom Project Tools dihapus karena sudah resmi di tabel utama roster.md: ${removedDupes.join(', ')}`
+            );
+          }
         }
 
         if (mergedContent === destContent) {
@@ -479,11 +499,15 @@ function syncAgentsDir(
   return { stats, metaVersionBefore };
 }
 
-function ensureProjectOverlays(destAgentsDir, dryRun = false) {
+function ensureProjectOverlays(destAgentsDir, stats = null, dryRun = false) {
   const overlaysDir = path.join(destAgentsDir, 'project-overlays');
   const readmeDest = path.join(overlaysDir, 'README.md');
   if (fs.existsSync(readmeDest)) {
     return;
+  }
+  if (stats) {
+    stats.added.push('project-overlays/README.md');
+    stats.copied++;
   }
   if (dryRun) {
     return;
@@ -499,6 +523,11 @@ function ensureProjectOverlays(destAgentsDir, dryRun = false) {
       'utf8'
     );
   }
+}
+
+function isHandoffOpen(content) {
+  const clean = String(content || '').replace(/<!--[\s\S]*?-->/g, '');
+  return /^\s*(?:[-*]\s*)?(?:\*\*)?Status:(?:\*\*)?\s*`?open\b/im.test(clean);
 }
 
 /**
@@ -818,7 +847,7 @@ function handleInit(
     if (!options.dryRun) {
       ensureStarterDocs(targetDir);
     }
-    ensureProjectOverlays(destAgentsDir, options.dryRun);
+    ensureProjectOverlays(destAgentsDir, stats, options.dryRun);
     syncIdeBridges(targetDir, options.ide, stats, {
       refreshExistingManaged: false,
       dryRun: options.dryRun,
@@ -877,7 +906,7 @@ function handleUpdate(
       force: options.force,
       full: options.full,
     });
-    ensureProjectOverlays(destAgentsDir, options.dryRun);
+    ensureProjectOverlays(destAgentsDir, stats, options.dryRun);
     syncIdeBridges(targetDir, options.ide, stats, {
       refreshExistingManaged: !options.ideExplicit,
       dryRun: options.dryRun,
@@ -964,8 +993,8 @@ function handleDoctor() {
   // 1. Hooks status
   const hooksPath = path.join(agentsDir, 'hooks.json');
   if (!fs.existsSync(hooksPath)) {
-    warnings.push('.agents/hooks.json belum terpasang (jalankan: npx kruai init --with-hooks)');
-    console.log(`  ${colors.yellow}⚠${colors.reset} Hooks: belum terpasang (.agents/hooks.json tidak ada)`);
+    warnings.push('.agents/hooks.json belum terpasang (jalankan: npx kruai update --with-hooks)');
+    console.log(`  ${colors.yellow}⚠${colors.reset} Hooks: belum terpasang (.agents/hooks.json tidak ada; jalankan: npx kruai update --with-hooks)`);
   } else {
     try {
       const hooksCfg = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
@@ -990,13 +1019,20 @@ function handleDoctor() {
     : [];
   console.log(`  ${colors.cyan}ℹ${colors.reset} Project Overlays: ${overlayFiles.length} file aktif di .agents/project-overlays/`);
 
-  // 3. Roster vs Installed Skills drift
+  // 3. Roster vs Installed Skills drift (2-way + Custom Project Tools aware)
   const rosterPath = path.join(agentsDir, 'roster.md');
   const skillsDir = path.join(agentsDir, 'skills');
   if (fs.existsSync(rosterPath) && fs.existsSync(skillsDir)) {
     const rosterText = fs.readFileSync(rosterPath, 'utf8');
+    const customIdx = rosterText.indexOf(CUSTOM_SECTION_MARKER);
+    const mainRosterText = customIdx !== -1 ? rosterText.slice(0, customIdx) : rosterText;
+    const customRosterText = customIdx !== -1 ? rosterText.slice(customIdx) : '';
+
     const activeInRoster = new Set(
-      [...rosterText.matchAll(/^\|\s*`\/(role-[a-z0-9-]+)`\s*\|\s*✅\s*\|/gm)].map((m) => m[1])
+      [...mainRosterText.matchAll(/^\|\s*`\/(role-[a-z0-9-]+)`\s*\|\s*✅\s*\|/gm)].map((m) => m[1])
+    );
+    const customInRoster = new Set(
+      [...customRosterText.matchAll(/^\|\s*`?\/([a-z0-9-]+)`?\s*\|/gm)].map((m) => m[1])
     );
     const installedRoles = new Set(
       fs
@@ -1004,11 +1040,20 @@ function handleDoctor() {
         .filter((d) => d.isDirectory() && d.name.startsWith('role-'))
         .map((d) => d.name)
     );
-    const unregisteredRoles = [...installedRoles].filter((r) => !activeInRoster.has(r));
+    const unregisteredRoles = [...installedRoles].filter(
+      (r) => !activeInRoster.has(r) && !customInRoster.has(r)
+    );
+    const missingFromDisk = [...activeInRoster].filter((r) => !installedRoles.has(r));
+
     if (unregisteredRoles.length > 0) {
-      warnings.push(`Peran di .agents/skills/ belum terdaftar ✅ di roster.md: ${unregisteredRoles.join(', ')}`);
+      warnings.push(`Peran di .agents/skills/ belum terdaftar di roster.md: ${unregisteredRoles.join(', ')}`);
       console.log(`  ${colors.yellow}⚠${colors.reset} Roster drift: peran belum terdaftar di roster.md → ${unregisteredRoles.join(', ')}`);
-    } else {
+    }
+    if (missingFromDisk.length > 0) {
+      warnings.push(`Peran ✅ di roster.md belum terpasang di .agents/skills/: ${missingFromDisk.join(', ')}`);
+      console.log(`  ${colors.yellow}⚠${colors.reset} Roster drift: peran ✅ belum terpasang (opsional via kruai add) → ${missingFromDisk.join(', ')}`);
+    }
+    if (unregisteredRoles.length === 0 && missingFromDisk.length === 0) {
       console.log(`  ${colors.green}✔${colors.reset} Roster sinkron (${installedRoles.size} peran terpasang)`);
     }
   }
@@ -1020,7 +1065,7 @@ function handleDoctor() {
     const openHandoffs = [];
     for (const file of handoffFiles) {
       const content = fs.readFileSync(path.join(handoffDir, file), 'utf8');
-      if (/^Status:\s*open\b/im.test(content)) {
+      if (isHandoffOpen(content)) {
         openHandoffs.push(file);
       }
     }
@@ -1245,7 +1290,7 @@ function handleArchive(tag, targetPathArg = '.', options = { dryRun: false }) {
     for (const file of fs.readdirSync(handoffDir).filter((f) => f.endsWith('.md'))) {
       const fullPath = path.join(handoffDir, file);
       const content = fs.readFileSync(fullPath, 'utf8');
-      if (/^Status:\s*open\b/im.test(content)) {
+      if (isHandoffOpen(content)) {
         keptOpenHandoffs.push(file);
         continue;
       }

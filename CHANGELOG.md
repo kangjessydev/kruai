@@ -11,6 +11,15 @@ Format penulisan mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-14
+
+### Diperbaiki (Fixed)
+- **`B1` (`isHandoffOpen`):** Memperbaiki deteksi `Status: open` pada `npx kruai doctor` dan `npx kruai archive` (`bin/kruai.js`) agar mengenali format template resmi `.agents/templates/handoff.md` (`- **Status:** open  <!-- ... -->`, variasi backtick, maupun `Status: open`) sambil mengabaikan komentar HTML pada tiket `done`.
+- **`B2` (2-Way Roster Drift & Dedup):** `npx kruai doctor` kini memeriksa drift 2 arah (`installedRoles` vs `✅` di `roster.md`), mengenali entri sah di `## Custom Project Tools` tanpa *false positive*, dan `kruai update` otomatis menghapus duplikat shortcut di `Custom Project Tools` yang sudah naik ke tabel utama `roster.md`.
+- **`B3` (Pesan Aman `doctor`):** Peringatan `hooks.json` belum terpasang di `npx kruai doctor` kini menyarankan `npx kruai update --with-hooks` (bukan `init --with-hooks` yang menimpa file lokal).
+- **`B4` (`--dry-run` Akurat):** `ensureProjectOverlays` di `bin/kruai.js` kini mencatat `project-overlays/README.md` ke `stats.added` saat `update --dry-run`.
+- **`B5` (Help & Hardening Read-Only):** Menyelaraskan teks `--help` untuk `--with-hooks` (`2 guard keamanan inti aktif default`) serta menambahkan deteksi skrip inline bermutasi (`node -e` / `python3 -c` / `perl -e` / `ruby -e`) pada `.agents/scripts/kruai-hook.mjs` saat mode Read-Only aktif.
+
 ## [0.4.0] - 2026-12-14
 
 ### Ditambahkan (Added)

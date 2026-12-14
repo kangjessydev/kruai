@@ -195,7 +195,13 @@ function checkReadonlyBoundary(ctx) {
       return emitDecision(ctx, 'allow');
     }
 
+    const mutatingInlineScript =
+      /\b(node|python|python3|ruby|perl)\s+-[ec]\b/i.test(cmd) &&
+      /\b(writeFile|writeFileSync|appendFile|unlink|rmSync|rmdir|rename|open\([^)]*['"][wa])/i.test(
+        cmd
+      );
     const mutatingShell =
+      mutatingInlineScript ||
       /(^|[;&|]\s*)(rm|mv|cp|touch|mkdir|chmod|chown|patch|truncate)\b|\bsed\s+-i\b|\bperl\s+-i\b|\btee\b|\bgit\s+(apply|checkout\s+--|reset|commit|push)\b|(?<![2&])>>?\s*[^\s&]/i.test(
         cmd
       );
