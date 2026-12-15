@@ -11,6 +11,9 @@ Format penulisan mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1
 
 ## [Unreleased]
 
+### Ditambahkan (Added)
+- **`kruai-secret-guard` (`PreToolUse`, aktif default via `--with-hooks`):** Terinspirasi dari mekanisme proteksi privasi `Multi-Agent Captain`, hook ini mencegat akses ke berkas sensitif (`.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa`, `credentials.json`), perintah shell pembuang env (`cat .env`, `printenv`), serta penulisan/commit token rahasia (`sk-*`, `ghp_*`, `AKIA*`, `PRIVATE KEY`, URI DB berkredensial) sebelum masuk ke konteks LLM atau riwayat Git. *(Catatan teknis: memakai `PreToolUse` karena `PostToolUse` pada Antigravity tidak menerima output asli tool di `stdin`.)*
+
 ## [0.4.1] - 2026-12-14
 
 ### Diperbaiki (Fixed)

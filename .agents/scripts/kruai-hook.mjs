@@ -56,9 +56,18 @@ function extractContext(payload) {
 
   const command = String(args.CommandLine || args.command || '');
   const filePath = normalizePath(args.Path || args.file_path || args.TargetFile || '');
+  const editText = [
+    args.Content,
+    args.content,
+    args.Replacement,
+    args.new_string,
+    Array.isArray(args.Edits) ? args.Edits.map((e) => e && e.Replacement).join('\n') : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
   const repoRoot = resolveRepoRoot(payload);
 
-  return { isClaude, isCursor, toolName, command, filePath, repoRoot };
+  return { isClaude, isCursor, toolName, command, filePath, editText, repoRoot };
 }
 
 function emitDecision(ctx, decision, reason = '') {
@@ -323,6 +332,103 @@ function checkDiffAllowlist(ctx) {
   return emitDecision(ctx, 'allow');
 }
 
+const SECRET_PATTERNS = [
+  { label: 'API Key (sk-*)', re: /\bsk-[A-Za-z0-9_-]{20,}\b/ },
+  { label: 'GitHub Token', re: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/ },
+  { label: 'AWS Access Key', re: /\bAKIA[0-9A-Z]{16}\b/ },
+  { label: 'Private Key Block', re: /-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/ },
+  { label: 'DB URI with Credentials', re: /\bpostgres(?:ql)?:\/\/[^:\s/'"]+:[^@\s/'"]+@/i },
+];
+
+function findSecretLabel(text) {
+  if (!text) return null;
+  for (const { label, re } of SECRET_PATTERNS) {
+    if (re.test(text)) {
+      return label;
+    }
+  }
+  return null;
+}
+
+function isSensitiveSecretFile(p) {
+  const rel = normalizePath(p);
+  if (!rel) return false;
+  if (/\.env\.(example|sample|template)$/i.test(rel)) return false;
+  return (
+    /(^|\/)\.env(\.[^/]+)?$/i.test(rel) ||
+    /(^|\/)(id_rsa|id_ed25519|credentials\.json|\.npmrc)$/i.test(rel) ||
+    /\.(pem|key|p12|pfx)$/i.test(rel)
+  );
+}
+
+function checkSecretGuard(ctx) {
+  // 1. File read/write path check
+  if (isSensitiveSecretFile(ctx.filePath)) {
+    return emitDecision(
+      ctx,
+      'force_ask',
+      `Secret Guard: akses ke file sensitif (${ctx.filePath}) memerlukan izin eksplisit.`
+    );
+  }
+
+  // 2. Secret literal check in file write/edit content (skip test specs to allow synthetic fixtures)
+  if (ctx.editText && !/(^|\/)(tests\/|.*\.(test|spec)\.[cm]?[jt]s$)/.test(ctx.filePath)) {
+    const found = findSecretLabel(ctx.editText);
+    if (found) {
+      return emitDecision(
+        ctx,
+        'force_ask',
+        `Secret Guard: terdeteksi pola ${found} pada konten yang akan ditulis ke ${ctx.filePath || 'file'}.`
+      );
+    }
+  }
+
+  // 3. Shell command check: env/secret dump or staged git commit scan
+  if (ctx.command) {
+    const cmd = ctx.command;
+    const dumpsEnvFile =
+      /\b(cat|head|tail|less|more|sed|awk|bat)\b[^\n]*\.env(\.[a-z0-9_-]+)?\b/i.test(cmd) &&
+      !/\.env\.(example|sample|template)\b/i.test(cmd);
+    const dumpsEnvVars =
+      /(^|[;&|]\s*)(printenv|env)\s*([;&|]|$)|\becho\s+["']?\$([A-Z0-9_]*(SECRET|TOKEN|KEY|PASSWORD|DATABASE_URL|AUTH)[A-Z0-9_]*)/i.test(
+        cmd
+      );
+    if (dumpsEnvFile || dumpsEnvVars) {
+      return emitDecision(
+        ctx,
+        'force_ask',
+        'Secret Guard: perintah berpotensi menampilkan isi .env atau kredensial ke konteks LLM.'
+      );
+    }
+
+    if (/\bgit\s+commit\b/i.test(cmd)) {
+      try {
+        const stagedDiff = execFileSync('git', ['diff', '--cached', '--unified=0'], {
+          cwd: ctx.repoRoot,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        const addedLines = stagedDiff
+          .split(/\r?\n/)
+          .filter((l) => l.startsWith('+') && !l.startsWith('+++'))
+          .join('\n');
+        const foundInDiff = findSecretLabel(addedLines);
+        if (foundInDiff) {
+          return emitDecision(
+            ctx,
+            'force_ask',
+            `Secret Guard: terdeteksi pola ${foundInDiff} pada staged git diff sebelum commit.`
+          );
+        }
+      } catch {
+        // Ignore if not a git repo
+      }
+    }
+  }
+
+  return emitDecision(ctx, 'allow');
+}
+
 function main() {
   if (mode === 'post-edit-lint') {
     console.log('{}');
@@ -338,7 +444,8 @@ function main() {
     const isSecurityCritical =
       mode === 'destructive-guard' ||
       mode === 'readonly-boundary' ||
-      mode === 'diff-allowlist';
+      mode === 'diff-allowlist' ||
+      mode === 'secret-guard';
 
     try {
       const payload = raw.trim() ? JSON.parse(raw) : {};
@@ -353,6 +460,8 @@ function main() {
           return checkHardBatchCap(ctx);
         case 'diff-allowlist':
           return checkDiffAllowlist(ctx);
+        case 'secret-guard':
+          return checkSecretGuard(ctx);
         default:
           return emitDecision(
             ctx,

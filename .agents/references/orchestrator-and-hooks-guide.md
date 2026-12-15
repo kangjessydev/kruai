@@ -54,6 +54,8 @@ Google Antigravity (serta Claude Code & Cursor melalui engine terpadu `.agents/s
    - Saat menjalankan `git commit` atau `git push` dan `.agents/.diff-allowlist` tersedia, membandingkan gabungan berkas **unstaged + staged (`--cached`) + untracked** terhadap daftar allowlist dan memicu `force_ask` bila ada berkas di luar cakupan.
 5. **`kruai-post-edit-lint` (`enabled: false`, `PostToolUse` pada `edit_file|write_file|Edit|Write`):**
    - Kerangka hook pasca-edit yang mencetak `{}` ke `stdout`.
+6. **`kruai-secret-guard` (`enabled: true`, `PreToolUse` pada `run_command|read_file|view_file|edit_file|write_file|Bash|Read|Edit|Write`):**
+   - Memicu `force_ask` saat agen mencoba membaca/menulis `.env`/`.key`/`.pem` (`.env.example` tetap diizinkan), menjalankan `cat .env` / `printenv`, menulis pola token rahasia (`sk-*`, `ghp_*`, `AKIA*`, `PRIVATE KEY`, URI DB berkredensial) ke file, atau melakukan `git commit` dengan rahasia pada *staged diff*.
 
 ### Aturan Kontrak & Keamanan Hooks
 - **Kontrak `stdin` / `stdout` JSON:** `PreToolUse` membaca JSON di `stdin` dan **wajib** mencetak JSON ber-field `"decision"` (`"allow"`, `"deny"`, `"ask"`, atau `"force_ask"`) ke `stdout`. `PostToolUse` mengharapkan `{}` di `stdout`.

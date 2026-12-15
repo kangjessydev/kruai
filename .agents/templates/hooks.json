@@ -73,5 +73,20 @@
         ]
       }
     ]
+  },
+  "kruai-secret-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "run_command|read_file|view_file|edit_file|write_file|Bash|Read|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/kruai-hook.mjs secret-guard",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }

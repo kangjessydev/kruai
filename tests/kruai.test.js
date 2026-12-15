@@ -193,6 +193,7 @@ test('--with-hooks installs starter hooks.json (2 core safety guards enabled) an
     const hooksJson = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
     assert.equal(hooksJson['kruai-destructive-command-guard'].enabled, true);
     assert.equal(hooksJson['kruai-readonly-trust-boundary'].enabled, true);
+    assert.equal(hooksJson['kruai-secret-guard'].enabled, true);
     assert.equal(hooksJson['kruai-hard-batch-cap'].enabled, false);
     assert.equal(hooksJson['kruai-diff-allowlist-check'].enabled, false);
     assert.equal(hooksJson['kruai-post-edit-lint'].enabled, false);
@@ -269,6 +270,7 @@ test('templates/hooks.json & kruai-hook.mjs close all 7 security/logic bugs (cwd
 
   assert.equal(parsed['kruai-destructive-command-guard'].enabled, true);
   assert.equal(parsed['kruai-readonly-trust-boundary'].enabled, true);
+  assert.equal(parsed['kruai-secret-guard'].enabled, true);
   assert.equal(parsed['kruai-hard-batch-cap'].enabled, false);
   assert.equal(parsed['kruai-diff-allowlist-check'].enabled, false);
   assert.equal(parsed['kruai-post-edit-lint'].enabled, false);
@@ -872,6 +874,47 @@ test('v0.4.1 patch: B1-B5 (template handoff open regex, 2-way roster drift + ded
       })
     );
     assert.equal(inlineWriteRes.decision, 'force_ask');
+
+    // Secret Guard (PreToolUse): gates .env reads, secret writes, env dumps, and staged commit secrets; allows .env.example
+    const secretHook = JSON.parse(
+      fs.readFileSync(path.join(REPO_ROOT, '.agents', 'templates', 'hooks.json'), 'utf8')
+    )['kruai-secret-guard'].PreToolUse[0].hooks[0].command;
+
+    const runSecret = (payload, cwd = path.join(REPO_ROOT, '.agents')) =>
+      JSON.parse(
+        execFileSync(secretHook, {
+          shell: true,
+          cwd,
+          input: JSON.stringify(payload),
+          encoding: 'utf8',
+        })
+      );
+
+    assert.equal(runSecret({ toolCall: { args: { Path: '.env.production' } } }).decision, 'force_ask');
+    assert.equal(runSecret({ toolCall: { args: { Path: '.env.example' } } }).decision, 'allow');
+    assert.equal(
+      runSecret({
+        toolCall: {
+          args: {
+            Path: 'docs/reports/2026-12-15-audit.md',
+            Content: 'Token: sk-' + 'abcdefghijklmnopqrstuvwxyz1234',
+          },
+        },
+      }).decision,
+      'force_ask'
+    );
+    assert.equal(
+      runSecret({ toolCall: { args: { CommandLine: 'cat .env' } } }).decision,
+      'force_ask'
+    );
+    assert.equal(
+      runSecret({ toolCall: { args: { CommandLine: 'cat .env.example' } } }).decision,
+      'allow'
+    );
+    assert.equal(
+      runSecret({ toolCall: { args: { CommandLine: 'printenv' } } }).decision,
+      'force_ask'
+    );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
